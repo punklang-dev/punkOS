@@ -1,0 +1,11 @@
+Welcome to punkOS 0.3!
+100% written in punk 0.7.0 (0 C, 0 libc, 0 GRUB).
+
+Real UEFI Drivers Active:
+- GOP 32-bit Linear Framebuffer (native GOP resolution)
+- Hardware RTC Clock (EFI_RUNTIME_SERVICES)
+- Real FAT32 Persistence (EFI_SIMPLE_FILE_SYSTEM)
+- Real Ethernet + ARP + IPv4 + ICMP + DNS + TCP + HTTP (EFI_SNP)
+- PS/2 + USB Keyboard & Mouse (EFI_SIMPLE_POINTER)
+
+Try opening DEMO.PNK in Files or punkEdit, or type 'help' in punkTerm!

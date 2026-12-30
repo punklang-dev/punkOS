@@ -1,1 +1,4 @@
+EFI/
+*.img
+*.ppm
 NvVars

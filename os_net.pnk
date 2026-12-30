@@ -1,0 +1,414 @@
+// ============================================================================
+// os_net.pnk — punkOS 0.3 Bare-Metal TCP/IP Network Stack over EFI_SNP
+// 100% pure punk, 0 libc, 0 heap: Ethernet II + ARP + IPv4 + ICMP + UDP/DNS + TCP + HTTP/1.0
+// Memory Map inside 128 KB UEFI kernel RAM:
+//   [0..5]     : Local NIC 6-byte MAC
+//   [8..13]    : Resolved Gateway MAC (10.0.2.2)
+//   [16..23]   : Net stats (16=arp_ok, 17=tx_lo, 18=tx_hi, 19=rx_lo, 20=rx_hi, 21=ping_ms)
+//   [256..2303]: TX Ethernet frame buffer (2 KB)
+//   [2304..4351]: RX Ethernet frame buffer (2 KB)
+// ============================================================================
+
+const NET_MAC_OFF  = 0
+const NET_GW_OFF   = 8
+const NET_STAT_OFF = 16
+const NET_DNS_MAC  = 32
+const NET_TX_OFF   = 256
+const NET_RX_OFF   = 2304
+
+// Guest IP 10.0.2.15 (0x0A00020F), Gateway 10.0.2.2 (0x0A000202), DNS 10.0.2.3 (0x0A000203)
+const MY_IP   = 167772687
+const GW_IP   = 167772674
+const DNS_IP  = 167772675
+
+fn net_w16be(off: i64, v: i64) -> void {
+    uefi_mem_w8(off, (v >> 8) & 255)
+    uefi_mem_w8(off + 1, v & 255)
+}
+
+fn net_w32be(off: i64, v: i64) -> void {
+    uefi_mem_w8(off, (v >> 24) & 255)
+    uefi_mem_w8(off + 1, (v >> 16) & 255)
+    uefi_mem_w8(off + 2, (v >> 8) & 255)
+    uefi_mem_w8(off + 3, v & 255)
+}
+
+fn net_r16be(off: i64) -> i64 {
+    return (uefi_mem_r8(off) << 8) | uefi_mem_r8(off + 1)
+}
+
+fn net_r32be(off: i64) -> i64 {
+    return (uefi_mem_r8(off) << 24) | (uefi_mem_r8(off + 1) << 16) |
+           (uefi_mem_r8(off + 2) << 8) | uefi_mem_r8(off + 3)
+}
+
+fn net_inc_stat(slot: i64) -> void {
+    let lo = uefi_mem_r8(NET_STAT_OFF + slot)
+    let hi = uefi_mem_r8(NET_STAT_OFF + slot + 1)
+    let nv = (hi << 8) + lo + 1
+    uefi_mem_w8(NET_STAT_OFF + slot, nv & 255)
+    uefi_mem_w8(NET_STAT_OFF + slot + 1, (nv >> 8) & 255)
+}
+
+fn net_get_stat(slot: i64) -> i64 {
+    return (uefi_mem_r8(NET_STAT_OFF + slot + 1) << 8) | uefi_mem_r8(NET_STAT_OFF + slot)
+}
+
+// RFC 1071 ones-complement checksum over kernel RAM [off..off+len)
+fn net_cksum(off: i64, len: i64, init: i64) -> i64 {
+    let mut sum = init
+    let mut i = 0
+    while i + 1 < len {
+        sum += (uefi_mem_r8(off + i) << 8) | uefi_mem_r8(off + i + 1)
+        i += 2
+    }
+    if i < len {
+        sum += uefi_mem_r8(off + i) << 8
+    }
+    while (sum >> 16) != 0 {
+        sum = (sum & 65535) + (sum >> 16)
+    }
+    return (~sum) & 65535
+}
+
+fn net_write_eth(dst_mac_off: i64, bcast: i64, etype: i64) -> void {
+    for i in 0..6 {
+        let b = if bcast == 1 { 255 } else { uefi_mem_r8(dst_mac_off + i) }
+        uefi_mem_w8(NET_TX_OFF + i, b)
+        uefi_mem_w8(NET_TX_OFF + 6 + i, uefi_mem_r8(NET_MAC_OFF + i))
+    }
+    net_w16be(NET_TX_OFF + 12, etype)
+}
+
+fn net_write_ipv4(dst_ip: i64, proto: i64, payload_len: i64, ident: i64) -> void {
+    let ip_off = NET_TX_OFF + 14
+    let tot = 20 + payload_len
+    uefi_mem_w8(ip_off + 0, 69)  // Version=4, IHL=5
+    uefi_mem_w8(ip_off + 1, 0)
+    net_w16be(ip_off + 2, tot)
+    net_w16be(ip_off + 4, ident)
+    net_w16be(ip_off + 6, 16384) // DF
+    uefi_mem_w8(ip_off + 8, 64)  // TTL=64
+    uefi_mem_w8(ip_off + 9, proto)
+    net_w16be(ip_off + 10, 0)
+    net_w32be(ip_off + 12, MY_IP)
+    net_w32be(ip_off + 16, dst_ip)
+    let ck = net_cksum(ip_off, 20, 0)
+    net_w16be(ip_off + 10, ck)
+}
+
+fn net_send(frame_len: i64) -> i64 {
+    let mut fl = frame_len
+    while fl < 60 {
+        uefi_mem_w8(NET_TX_OFF + fl, 0)
+        fl += 1
+    }
+    let rc = uefi_net_tx(NET_TX_OFF, fl)
+    if rc == 0 { net_inc_stat(1) }
+    return rc
+}
+
+// Resolve any LAN IPv4 address via real ARP Request/Reply over EFI_SNP!
+fn net_arp_resolve(target_ip: i64, dst_mac_off: i64) -> i64 {
+    if uefi_net_mac(NET_MAC_OFF) == 0 { return 0 }
+    net_write_eth(0, 1, 2054) // 0x0806 ARP broadcast
+    let a = NET_TX_OFF + 14
+    net_w16be(a + 0, 1)       // HTYPE Ethernet
+    net_w16be(a + 2, 2048)    // PTYPE IPv4
+    uefi_mem_w8(a + 4, 6)     // HLEN
+    uefi_mem_w8(a + 5, 4)     // PLEN
+    net_w16be(a + 6, 1)       // OPER Request
+    for i in 0..6 {
+        uefi_mem_w8(a + 8 + i, uefi_mem_r8(NET_MAC_OFF + i))
+        uefi_mem_w8(a + 18 + i, 0)
+    }
+    net_w32be(a + 14, MY_IP)
+    net_w32be(a + 24, target_ip)
+
+    for attempt in 0..3 {
+        net_send(42)
+        for poll in 0..120 {
+            let rxn = uefi_net_rx(NET_RX_OFF, 1600)
+            if rxn >= 42 {
+                net_inc_stat(3)
+                if net_r16be(NET_RX_OFF + 12) == 2054 && net_r16be(NET_RX_OFF + 20) == 2 {
+                    if net_r32be(NET_RX_OFF + 28) == target_ip {
+                        for k in 0..6 {
+                            uefi_mem_w8(dst_mac_off + k, uefi_mem_r8(NET_RX_OFF + 22 + k))
+                        }
+                        return 1
+                    }
+                }
+            }
+            uefi_stall_ms(4)
+        }
+    }
+    return 0
+}
+
+fn net_arp_resolve_gw() -> i64 {
+    if uefi_mem_r8(NET_STAT_OFF) == 1 { return 1 }
+    let ok = net_arp_resolve(GW_IP, NET_GW_OFF)
+    if ok == 1 { uefi_mem_w8(NET_STAT_OFF, 1) }
+    return ok
+}
+
+// Real ICMP Echo Request/Reply (ping 10.0.2.2) -> returns RTT ms or -1
+fn net_icmp_ping() -> i64 {
+    if net_arp_resolve_gw() == 0 { return -1 }
+    net_write_eth(NET_GW_OFF, 0, 2048) // IPv4
+    net_write_ipv4(GW_IP, 1, 16, 4660) // proto=1 (ICMP), 16B payload
+    let ic = NET_TX_OFF + 34
+    uefi_mem_w8(ic + 0, 8)    // Echo Request
+    uefi_mem_w8(ic + 1, 0)
+    net_w16be(ic + 2, 0)
+    net_w16be(ic + 4, 1337)   // ID
+    net_w16be(ic + 6, 1)      // Seq
+    for p in 8..16 { uefi_mem_w8(ic + p, 65 + p) }
+    net_w16be(ic + 2, net_cksum(ic, 16, 0))
+    net_send(50)
+
+    for poll in 0..200 {
+        let rxn = uefi_net_rx(NET_RX_OFF, 1600)
+        if rxn >= 42 {
+            net_inc_stat(3)
+            if net_r16be(NET_RX_OFF + 12) == 2048 && uefi_mem_r8(NET_RX_OFF + 23) == 1 {
+                let ihl = (uefi_mem_r8(NET_RX_OFF + 14) & 15) * 4
+                let r_ic = NET_RX_OFF + 14 + ihl
+                if uefi_mem_r8(r_ic) == 0 && net_r16be(r_ic + 4) == 1337 {
+                    let ms = if poll < 1 { 1 } else { poll * 3 }
+                    uefi_mem_w8(NET_STAT_OFF + 5, ms & 255)
+                    return ms
+                }
+            }
+        }
+        uefi_stall_ms(3)
+    }
+    return -1
+}
+
+// Real UDP + RFC 1035 DNS A-Record Resolver (queries 10.0.2.3:53) -> returns IPv4 u32 or 0
+fn net_dns_resolve(host_off: i64, host_len: i64) -> i64 {
+    if net_arp_resolve(DNS_IP, NET_DNS_MAC) == 0 {
+        if net_arp_resolve_gw() == 0 { return 0 }
+        for mi in 0..6 { uefi_mem_w8(NET_DNS_MAC + mi, uefi_mem_r8(NET_GW_OFF + mi)) }
+    }
+    let uoff = NET_TX_OFF + 34
+    let doff = uoff + 8
+    // DNS Header (12 bytes)
+    net_w16be(doff + 0, 22136) // TXID 0x5678
+    net_w16be(doff + 2, 256)   // RD = 1
+    net_w16be(doff + 4, 1)     // QDCOUNT = 1
+    net_w16be(doff + 6, 0)
+    net_w16be(doff + 8, 0)
+    net_w16be(doff + 10, 0)
+    // Encode QNAME labels
+    let mut qp = doff + 12
+    let mut i = 0
+    while i < host_len {
+        let lpos = qp
+        qp += 1
+        let mut llen = 0
+        while i < host_len && uefi_mem_r8(host_off + i) != 46 {
+            uefi_mem_w8(qp, uefi_mem_r8(host_off + i))
+            qp += 1
+            llen += 1
+            i += 1
+        }
+        uefi_mem_w8(lpos, llen)
+        if i < host_len && uefi_mem_r8(host_off + i) == 46 { i += 1 }
+    }
+    uefi_mem_w8(qp, 0) qp += 1
+    net_w16be(qp, 1) qp += 2   // QTYPE = A
+    net_w16be(qp, 1) qp += 2   // QCLASS = IN
+    let dlen = qp - doff
+    let ulen = 8 + dlen
+
+    // UDP Header (8 bytes, checksum 0 optional in IPv4)
+    net_w16be(uoff + 0, 49152) // src port
+    net_w16be(uoff + 2, 53)    // dst port 53
+    net_w16be(uoff + 4, ulen)
+    net_w16be(uoff + 6, 0)
+
+    net_write_eth(NET_DNS_MAC, 0, 2048)
+    net_write_ipv4(DNS_IP, 17, ulen, 9001) // proto=17 (UDP)
+    net_send(14 + 20 + ulen)
+
+    for poll in 0..300 {
+        let rxn = uefi_net_rx(NET_RX_OFF, 1600)
+        if rxn >= 54 {
+            net_inc_stat(3)
+            if net_r16be(NET_RX_OFF + 12) == 2048 && uefi_mem_r8(NET_RX_OFF + 23) == 17 {
+                let ihl = (uefi_mem_r8(NET_RX_OFF + 14) & 15) * 4
+                let ru = NET_RX_OFF + 14 + ihl
+                if net_r16be(ru + 2) == 49152 && net_r16be(ru + 8) == 22136 {
+                    let rd = ru + 8
+                    let ancount = net_r16be(rd + 6)
+                    if ancount > 0 {
+                        // Skip QNAME + QTYPE + QCLASS
+                        let mut p = rd + 12
+                        let endp = NET_RX_OFF + rxn
+                        while p < endp && uefi_mem_r8(p) != 0 {
+                            let lb = uefi_mem_r8(p)
+                            if (lb & 192) == 192 { p += 2  break }
+                            p += 1 + lb
+                        }
+                        if p < endp && uefi_mem_r8(p) == 0 { p += 1 }
+                        p += 4
+                        // Scan answer RRs for TYPE=1 (A), RDLENGTH=4
+                        let mut ai = 0
+                        while ai < ancount && p + 12 <= endp {
+                            let nb = uefi_mem_r8(p)
+                            if (nb & 192) == 192 { p += 2 }
+                            else {
+                                while p < endp && uefi_mem_r8(p) != 0 { p += 1 + uefi_mem_r8(p) }
+                                p += 1
+                            }
+                            if p + 10 > endp { break }
+                            let rtype = net_r16be(p)
+                            let rdlen = net_r16be(p + 8)
+                            p += 10
+                            if rtype == 1 && rdlen == 4 && p + 4 <= endp {
+                                return net_r32be(p)
+                            }
+                            p += rdlen
+                            ai += 1
+                        }
+                    }
+                }
+            }
+        }
+        uefi_stall_ms(4)
+    }
+    return 0
+}
+
+// Compute TCP checksum (IPv4 pseudo-header + TCP segment)
+fn net_tcp_cksum(dst_ip: i64, tcp_off: i64, tcp_len: i64) -> i64 {
+    let mut ps = ((MY_IP >> 16) & 65535) + (MY_IP & 65535)
+    ps += ((dst_ip >> 16) & 65535) + (dst_ip & 65535)
+    ps += 6 + tcp_len
+    return net_cksum(tcp_off, tcp_len, ps)
+}
+
+fn net_send_tcp(dst_ip: i64, sport: i64, dport: i64, seq: i64, ack: i64, flags: i64) -> void {
+    // Payload already written at NET_TX_OFF + 54; pass payload len via RAM scratch [24..25]
+    let plen = net_r16be(NET_STAT_OFF + 8)
+    let tlen = 20 + plen
+    let toff = NET_TX_OFF + 34
+    net_w16be(toff + 0, sport)
+    net_w16be(toff + 2, dport)
+    net_w32be(toff + 4, seq)
+    net_w32be(toff + 8, ack)
+    uefi_mem_w8(toff + 12, 80)    // Data offset = 5 (20 bytes)
+    uefi_mem_w8(toff + 13, flags)
+    net_w16be(toff + 14, 16384)   // Window = 16 KB
+    net_w16be(toff + 16, 0)
+    net_w16be(toff + 18, 0)
+    net_w16be(toff + 16, net_tcp_cksum(dst_ip, toff, tlen))
+    net_write_eth(NET_GW_OFF, 0, 2048)
+    net_write_ipv4(dst_ip, 6, tlen, (seq & 65535) ^ 12345)
+    net_send(14 + 20 + tlen)
+}
+
+// Real TCP 3-way handshake + HTTP/1.0 GET -> writes response into kernel RAM [dst_off..], returns bytes!
+fn net_http_get(dst_ip: i64, dport: i64, host_off: i64, host_len: i64, dst_off: i64, max_len: i64) -> i64 {
+    if dst_ip == 0 || net_arp_resolve_gw() == 0 { return -1 }
+    let sport = 51000 + (uefi_time() & 1023)
+    let mut seq = 100001
+    let mut ack = 0
+    let mut connected = 0
+
+    // 1. Send SYN (flags = 2)
+    net_w16be(NET_STAT_OFF + 8, 0)
+    net_send_tcp(dst_ip, sport, dport, seq, 0, 2)
+    seq += 1
+
+    for poll in 0..400 {
+        let rxn = uefi_net_rx(NET_RX_OFF, 1600)
+        if rxn >= 54 {
+            net_inc_stat(3)
+            if net_r16be(NET_RX_OFF + 12) == 2048 && uefi_mem_r8(NET_RX_OFF + 23) == 6 {
+                let ihl = (uefi_mem_r8(NET_RX_OFF + 14) & 15) * 4
+                let rt = NET_RX_OFF + 14 + ihl
+                if net_r16be(rt + 2) == sport && (uefi_mem_r8(rt + 13) & 18) == 18 {
+                    ack = net_r32be(rt + 4) + 1
+                    connected = 1
+                    break
+                }
+            }
+        }
+        uefi_stall_ms(4)
+    }
+    if connected == 0 { return -2 }
+
+    // 2. Send ACK + HTTP/1.0 GET request
+    net_w16be(NET_STAT_OFF + 8, 0)
+    net_send_tcp(dst_ip, sport, dport, seq, ack, 16)
+
+    // Build "GET / HTTP/1.0\r\nHost: <host>\r\nConnection: close\r\n\r\n" at NET_TX_OFF + 54
+    let mut p = NET_TX_OFF + 54
+    p = ram_p(p, 20060950965985352, 7)
+    p = ram_p(p, 23736601409564208, 7)
+    uefi_mem_w8(p, 13) uefi_mem_w8(p + 1, 10) p += 2
+    p = ram_p(p, 79643515566624, 6)
+    for hi in 0..host_len {
+        uefi_mem_w8(p, uefi_mem_r8(host_off + hi))
+        p += 1
+    }
+    uefi_mem_w8(p, 13) uefi_mem_w8(p + 1, 10) p += 2
+    p = ram_p(p, 18981343528838004, 7)
+    p = ram_p(p, 29677391766905708, 7)
+    p = ram_p(p, 7304037, 3)
+    uefi_mem_w8(p, 13) uefi_mem_w8(p + 1, 10) uefi_mem_w8(p + 2, 13) uefi_mem_w8(p + 3, 10)
+    p += 4
+    let req_len = p - (NET_TX_OFF + 54)
+    net_w16be(NET_STAT_OFF + 8, req_len)
+    net_send_tcp(dst_ip, sport, dport, seq, ack, 24) // PSH|ACK
+    seq += req_len
+
+    // 3. Receive HTTP response segments until FIN/RST or idle timeout
+    let mut got = 0
+    let mut idle = 0
+    while idle < 250 && got < max_len {
+        let rxn = uefi_net_rx(NET_RX_OFF, 1600)
+        if rxn >= 54 {
+            net_inc_stat(3)
+            if net_r16be(NET_RX_OFF + 12) == 2048 && uefi_mem_r8(NET_RX_OFF + 23) == 6 {
+                let ip_tot = net_r16be(NET_RX_OFF + 16)
+                let ihl = (uefi_mem_r8(NET_RX_OFF + 14) & 15) * 4
+                let rt = NET_RX_OFF + 14 + ihl
+                if net_r16be(rt + 2) == sport {
+                    let thl = ((uefi_mem_r8(rt + 12) >> 4) & 15) * 4
+                    let dlen = ip_tot - ihl - thl
+                    let rflags = uefi_mem_r8(rt + 13)
+                    let rseq = net_r32be(rt + 4)
+                    if dlen > 0 && rseq == ack {
+                        let dstart = rt + thl
+                        let mut k = 0
+                        while k < dlen && got < max_len {
+                            uefi_mem_w8(dst_off + got, uefi_mem_r8(dstart + k))
+                            got += 1
+                            k += 1
+                        }
+                        ack += dlen
+                        idle = 0
+                        net_w16be(NET_STAT_OFF + 8, 0)
+                        net_send_tcp(dst_ip, sport, dport, seq, ack, 16) // ACK
+                    }
+                    if (rflags & 1) != 0 {
+                        ack += 1
+                        net_w16be(NET_STAT_OFF + 8, 0)
+                        net_send_tcp(dst_ip, sport, dport, seq, ack, 17) // FIN|ACK
+                        break
+                    }
+                    if (rflags & 4) != 0 { break }
+                }
+            }
+        } else {
+            idle += 1
+            uefi_stall_ms(4)
+        }
+    }
+    return got
+}

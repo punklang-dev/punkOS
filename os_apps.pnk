@@ -1,0 +1,933 @@
+// ============================================================================
+// os_apps.pnk — punkOS 0.3 Built-In Desktop Applications Suite (7 Real Apps!)
+//   App 0: punkWeb OS Browser (Local Portal + LIVE EFI_SNP TCP/HTTP Fetch!)
+//   App 1: punkTerm Interactive Shell (ls, cat, write, ifconfig, ping, fetch, sysinfo)
+//   App 2: Files (Real FAT32 UEFI Disk Explorer)
+//   App 3: punkEdit Studio (Real Code/Text Editor with FAT32 Save & Load)
+//   App 4: System Monitor (Live Telemetry, Drivers, NIC Stats & Activity Graph)
+//   App 5: Calculator (64-bit Desktop Calculator)
+//   App 6: Settings & About (4 Live Themes, OS Info, Reboot & Shutdown)
+// ============================================================================
+
+const FS_LIST_OFF = 8192
+const HTTP_OFF    = 16384
+const TERM_OFF    = 32768
+const TERM_CMD    = 48000
+const EDIT_OFF    = 49152
+const EDIT_NAME   = 64000
+const MON_RING    = 70000
+
+// Helper: append ASCII text from RAM into Terminal scrollback buffer (max 12 KB)
+fn term_append_ch(tlen: i64, ch: i64) -> i64 {
+    if tlen < 12000 {
+        uefi_mem_w8(TERM_OFF + tlen, ch)
+        return tlen + 1
+    }
+    return tlen
+}
+
+fn term_append_ram(tlen: i64, src: i64, n: i64) -> i64 {
+    let mut cur = tlen
+    for i in 0..n {
+        let b = uefi_mem_r8(src + i)
+        if b == 0 { break }
+        if cur < 12000 {
+            uefi_mem_w8(TERM_OFF + cur, b)
+            cur += 1
+        }
+    }
+    return cur
+}
+
+fn term_append_int(tlen: i64, v: i64) -> i64 {
+    let mut cur = tlen
+    let mut n = v
+    if n < 0 { cur = term_append_ch(cur, 45)  n = 0 - n }
+    if n == 0 { return term_append_ch(cur, 48) }
+    let mut d = 1
+    while d * 10 <= n { d = d * 10 }
+    while d > 0 {
+        cur = term_append_ch(cur, 48 + ((n / d) % 10))
+        d = d / 10
+    }
+    return cur
+}
+
+// Check if command at TERM_CMD starts with packed 2..4 ASCII chars
+fn cmd_eq2(c0: i64, c1: i64, clen: i64) -> i64 {
+    if clen != 2 { return 0 }
+    return if uefi_mem_r8(TERM_CMD) == c0 && uefi_mem_r8(TERM_CMD + 1) == c1 { 1 } else { 0 }
+}
+fn cmd_eq3(c0: i64, c1: i64, c2: i64, clen: i64) -> i64 {
+    if clen != 3 { return 0 }
+    return if uefi_mem_r8(TERM_CMD) == c0 && uefi_mem_r8(TERM_CMD + 1) == c1 && uefi_mem_r8(TERM_CMD + 2) == c2 { 1 } else { 0 }
+}
+fn cmd_eq4(c0: i64, c1: i64, c2: i64, c3: i64, clen: i64) -> i64 {
+    if clen < 4 { return 0 }
+    return if uefi_mem_r8(TERM_CMD) == c0 && uefi_mem_r8(TERM_CMD + 1) == c1 && uefi_mem_r8(TERM_CMD + 2) == c2 && uefi_mem_r8(TERM_CMD + 3) == c3 { 1 } else { 0 }
+}
+
+// Render multi-line text buffer from UEFI kernel RAM inside a clipped viewport
+fn draw_multiline_ram(x: i64, y: i64, max_cols: i64, max_rows: i64, off: i64, len: i64, sc: i64, col: i64, show_lnum: i64) -> void {
+    let cw = sc * 6
+    let lh = sc * 9 + 4
+    let mut row = 0
+    let mut ccol = 0
+    let mut lnum = 1
+    let mut i = 0
+    let tx = if show_lnum == 1 { x + 38 } else { x }
+    if show_lnum == 1 { draw_int(x, y, 1, sc, rgb(100, 116, 139)) }
+    while i < len && row < max_rows {
+        let ch = uefi_mem_r8(off + i)
+        if ch == 10 {
+            row += 1
+            ccol = 0
+            lnum += 1
+            if show_lnum == 1 && row < max_rows { draw_int(x, y + row * lh, lnum, sc, rgb(100, 116, 139)) }
+        } else if ch >= 32 && ch <= 126 {
+            if ccol < max_cols {
+                draw_ch(tx + ccol * cw, y + row * lh, ch, sc, col)
+                ccol += 1
+            }
+        }
+        i += 1
+    }
+}
+
+// ============================================================================
+// APP 0: punkWeb OS 0.3 Browser (Local Portal + LIVE EFI_SNP HTTP Fetch!)
+// ============================================================================
+fn draw_app_browser(wx: i64, wy: i64, ww: i64, wh: i64, theme: i64, page: i64, drv: i64, http_len: i64, ping_ms: i64) -> void {
+    draw_win_frame(wx, wy, ww, wh, theme)
+    let fg = th_fg(theme)
+    let mu = th_muted(theme)
+    let ac = th_accent(theme)
+    let ac2 = th_accent2(theme)
+    let card = th_card_bg(theme)
+    let bd = th_border(theme)
+
+    draw_p(wx + 76, wy + 12, 31654314499335522, 7, 2, fg)
+    draw_p((wx + 76) + 84, wy + 12, 9094417695649331, 7, 2, fg)
+    draw_p((wx + 76) + 168, wy + 12, 9042577439343201, 7, 2, fg)
+    draw_p((wx + 76) + 252, wy + 12, 32199392591443041, 7, 2, fg)
+    draw_p((wx + 76) + 336, wy + 12, 30434848091293984, 7, 2, fg)
+    draw_p((wx + 76) + 420, wy + 12, 18703171533890930, 7, 2, fg)
+
+    // Toolbar (y = wy + 38, h = 42)
+    let ny = wy + 38
+    uefi_fill_rect(wx + 1, ny, ww - 2, 42, th_hdr_bg(theme))
+    uefi_fill_rect(wx + 1, ny + 41, ww - 2, 1, bd)
+
+    // URL Omnibox
+    let ab_x = wx + 18
+    let ab_w = ww - 148
+    fill_rr(ab_x, ny + 7, ab_w, 28, th_bar_bg(theme))
+    draw_bd(ab_x, ny + 7, ab_w, 28, ac)
+    fill_rr(ab_x + 9, ny + 14, 10, 14, rgb(34, 197, 94))
+    if page == 0 {
+        draw_p(ab_x + 28, ny + 14, 31654314497421103, 7, 2, fg)
+        draw_p((ab_x + 28) + 84, ny + 14, 495873782388, 5, 2, fg)
+    } else if page == 1 {
+        draw_p(ab_x + 28, ny + 14, 29401441025797935, 7, 2, fg)
+        draw_p((ab_x + 28) + 84, ny + 14, 13845248793784878, 7, 2, fg)
+        draw_p((ab_x + 28) + 168, ny + 14, 14137731906025520, 7, 2, fg)
+        draw_p((ab_x + 28) + 252, ny + 14, 13264646392539510, 7, 2, fg)
+        draw_p((ab_x + 28) + 336, ny + 14, 28464454551822163, 7, 2, fg)
+        draw_p((ab_x + 28) + 420, ny + 14, 22043147966304297, 7, 2, fg)
+    } else if page == 2 {
+        draw_p(ab_x + 28, ny + 14, 29401441029536303, 7, 2, fg)
+        draw_p((ab_x + 28) + 84, ny + 14, 13343026527630690, 7, 2, fg)
+        draw_p((ab_x + 28) + 168, ny + 14, 13057179153035381, 7, 2, fg)
+        draw_p((ab_x + 28) + 252, ny + 14, 31080360673437485, 7, 2, fg)
+        draw_p((ab_x + 28) + 336, ny + 14, 28259055947511150, 7, 2, fg)
+        draw_p((ab_x + 28) + 420, ny + 14, 107, 1, 2, fg)
+    } else if page == 3 {
+        draw_p(ab_x + 28, ny + 14, 31654314497421103, 7, 2, fg)
+        draw_p((ab_x + 28) + 84, ny + 14, 27696072506240353, 7, 2, fg)
+        draw_p((ab_x + 28) + 168, ny + 14, 32206289773146158, 7, 2, fg)
+        draw_p((ab_x + 28) + 252, ny + 14, 3616304, 3, 2, fg)
+    } else {
+        draw_p(ab_x + 28, ny + 14, 27411303592376936, 7, 2, fg)
+        draw_p((ab_x + 28) + 84, ny + 14, 27428848566104677, 7, 2, fg)
+        draw_p((ab_x + 28) + 168, ny + 14, 12776816510395762, 7, 2, fg)
+        draw_p((ab_x + 28) + 252, ny + 14, 115, 1, 2, fg)
+    }
+
+    // Live HTTP Fetch button (right side of toolbar)
+    fill_rr(wx + ww - 118, ny + 7, 102, 28, rgb(37, 99, 235))
+    draw_p(wx + ww - 104, ny + 14, 77401558312993, 6, 2, rgb(255, 255, 255))
+
+    // Tab strip (y = wy + 80, h = 34)
+    let ty = wy + 80
+    uefi_fill_rect(wx + 1, ty, ww - 2, 34, th_bar_bg(theme))
+    uefi_fill_rect(wx + 1, ty + 33, ww - 2, 1, bd)
+    for i in 0..5 {
+        let tx = wx + 16 + i * 134
+        let tbg = if page == i { card } else { th_bar_bg(theme) }
+        let tfg = if page == i { ac } else { mu }
+        fill_rr(tx, ty + 5, 124, 24, tbg)
+        if page == i { draw_bd(tx, ty + 5, 124, 24, ac) }
+        if i == 0 {
+            draw_p(tx + 16, ty + 11, 358434828916, 5, 2, tfg)
+        } else if i == 1 {
+            draw_p(tx + 14, ty + 11, 21508055453683301, 7, 2, tfg)
+            draw_p((tx + 14) + 84, ty + 11, 116, 1, 2, tfg)
+        } else if i == 2 {
+            draw_p(tx + 14, ty + 11, 31654314495717422, 7, 2, tfg)
+            draw_p((tx + 14) + 84, ty + 11, 55, 1, 2, tfg)
+        } else if i == 3 {
+            draw_p(tx + 16, ty + 11, 285169574760, 5, 2, tfg)
+        } else {
+            draw_p(tx + 14, ty + 11, 19266095699817075, 7, 2, tfg)
+        }
+    }
+
+    // Viewport
+    let vx = wx + 16
+    let vy = wy + 124
+    let vw = ww - 32
+    let vh = wh - 166
+    fill_rr(vx, vy, vw, vh, th_bar_bg(theme))
+    draw_bd(vx, vy, vw, vh, bd)
+
+    if page == 0 {
+        // START PORTAL
+        draw_mohawk(vx + 28, vy + 22, 4)
+        draw_p(vx + 110, vy + 26, 31654314498806560, 7, 3, ac)
+        draw_p((vx + 110) + 126, vy + 26, 3157555, 3, 3, ac)
+        draw_p(vx + 110, vy + 60, 18684492414537061, 7, 2, mu)
+        draw_p((vx + 110) + 84, vy + 60, 32758214327547958, 7, 2, mu)
+        draw_p((vx + 110) + 168, vy + 60, 12725971460638022, 7, 2, mu)
+        draw_p((vx + 110) + 252, vy + 60, 20583198368997421, 7, 2, mu)
+        draw_p((vx + 110) + 336, vy + 60, 9042590327138670, 7, 2, mu)
+        draw_p((vx + 110) + 420, vy + 60, 33064651649261600, 7, 2, mu)
+        draw_p((vx + 110) + 504, vy + 60, 13546271555988768, 7, 2, mu)
+        draw_p((vx + 110) + 588, vy + 60, 9060115070673507, 7, 2, mu)
+        draw_p(vx + 110, vy + 82, 18981339267689573, 7, 1, ac2)
+        draw_p((vx + 110) + 42, vy + 82, 28183156124576118, 7, 1, ac2)
+        draw_p((vx + 110) + 84, vy + 82, 28548240137943328, 7, 1, ac2)
+        draw_p((vx + 110) + 126, vy + 82, 31654314495717422, 7, 1, ac2)
+        draw_p((vx + 110) + 168, vy + 82, 15531907956174452, 7, 1, ac2)
+        draw_p((vx + 110) + 210, vy + 82, 31279117784806497, 7, 1, ac2)
+        draw_p((vx + 110) + 252, vy + 82, 32766971763246387, 7, 1, ac2)
+        draw_p((vx + 110) + 294, vy + 82, 55160806393417, 6, 1, ac2)
+
+        let cw = (vw - 72) / 2
+        let ch = 96
+        // Card 1: Live TCP/IP
+        fill_rr(vx + 24, vy + 114, cw, ch, card)
+        draw_bd(vx + 24, vy + 114, cw, ch, ac)
+        draw_p(vx + 40, vy + 130, 21508055453684803, 7, 2, ac)
+        draw_p((vx + 40) + 84, vy + 130, 22569990060256032, 7, 2, ac)
+        draw_p((vx + 40) + 168, vy + 130, 1213486160, 4, 2, ac)
+        draw_p(vx + 40, vy + 158, 18386377576751177, 7, 1, fg)
+        draw_p((vx + 40) + 42, vy + 158, 22647964386926665, 7, 1, fg)
+        draw_p((vx + 40) + 84, vy + 158, 18943829972033604, 7, 1, fg)
+        draw_p((vx + 40) + 126, vy + 158, 22046445811029059, 7, 1, fg)
+        draw_p((vx + 40) + 168, vy + 158, 22553661236671008, 7, 1, fg)
+        draw_p((vx + 40) + 210, vy + 158, 19499054338887248, 7, 1, fg)
+        draw_p(vx + 40, vy + 178, 18978023334944838, 7, 1, mu)
+        draw_p((vx + 40) + 42, vy + 178, 28556942945362031, 7, 1, mu)
+        draw_p((vx + 40) + 84, vy + 178, 32123810344168992, 7, 1, mu)
+        draw_p((vx + 40) + 126, vy + 178, 31654314499138930, 7, 1, mu)
+        draw_p((vx + 40) + 168, vy + 178, 30716151149391977, 7, 1, mu)
+        draw_p((vx + 40) + 210, vy + 178, 28263, 2, 1, mu)
+
+        // Card 2: Real FAT32 Disk
+        fill_rr(vx + 48 + cw, vy + 114, cw, ch, card)
+        draw_bd(vx + 48 + cw, vy + 114, cw, ch, ac2)
+        draw_p(vx + 64 + cw, vy + 130, 22629540373820276, 7, 2, ac2)
+        draw_p((vx + 64 + cw) + 84, vy + 130, 28550417684513108, 7, 2, ac2)
+        draw_p((vx + 64 + cw) + 168, vy + 130, 219884308051, 5, 2, ac2)
+        draw_p(vx + 64 + cw, vy + 158, 23192417057120364, 7, 1, fg)
+        draw_p((vx + 64 + cw) + 42, vy + 158, 29681815147389043, 7, 1, fg)
+        draw_p((vx + 64 + cw) + 84, vy + 158, 27433249448290668, 7, 1, fg)
+        draw_p((vx + 64 + cw) + 126, vy + 158, 28555555793412210, 7, 1, fg)
+        draw_p((vx + 64 + cw) + 168, vy + 158, 28536089674597702, 7, 1, fg)
+        draw_p((vx + 64 + cw) + 210, vy + 158, 80403472413547, 6, 1, fg)
+        draw_p(vx + 64 + cw, vy + 178, 22360104101758569, 7, 1, mu)
+        draw_p((vx + 64 + cw) + 42, vy + 178, 30510842624569888, 7, 1, mu)
+        draw_p((vx + 64 + cw) + 84, vy + 178, 31654314498155625, 7, 1, mu)
+        draw_p((vx + 64 + cw) + 126, vy + 178, 32686640106660969, 7, 1, mu)
+        draw_p((vx + 64 + cw) + 168, vy + 178, 31279359606154351, 7, 1, mu)
+        draw_p((vx + 64 + cw) + 210, vy + 178, 25451, 2, 1, mu)
+
+        // Card 3: Benchmarks
+        let cok = th_ok(theme)
+        let cwn = th_warn(theme)
+        fill_rr(vx + 24, vy + 228, cw, ch, card)
+        draw_bd(vx + 24, vy + 228, cw, ch, cok)
+        draw_p(vx + 40, vy + 244, 31654314495717422, 7, 2, cok)
+        draw_p((vx + 40) + 84, vy + 244, 15531907954533746, 7, 2, cok)
+        draw_p((vx + 40) + 168, vy + 244, 28832984876543587, 7, 2, cok)
+        draw_p((vx + 40) + 252, vy + 244, 101, 1, 2, cok)
+        draw_p(vx + 40, vy + 272, 14686659599758181, 7, 1, fg)
+        draw_p((vx + 40) + 42, vy + 272, 9129728034827625, 7, 1, fg)
+        draw_p((vx + 40) + 84, vy + 272, 34455870056200248, 7, 1, fg)
+        draw_p((vx + 40) + 126, vy + 272, 15249359568381472, 7, 1, fg)
+        draw_p((vx + 40) + 168, vy + 272, 18386365061537891, 7, 1, fg)
+        draw_p((vx + 40) + 210, vy + 272, 31364051987359090, 7, 1, fg)
+        draw_p(vx + 40, vy + 292, 9905638992080239, 7, 1, mu)
+        draw_p((vx + 40) + 42, vy + 292, 32221326365240887, 7, 1, mu)
+        draw_p((vx + 40) + 84, vy + 292, 30807392931684419, 7, 1, mu)
+        draw_p((vx + 40) + 126, vy + 292, 31362899709752417, 7, 1, mu)
+        draw_p((vx + 40) + 168, vy + 292, 32215828807036465, 7, 1, mu)
+        draw_p((vx + 40) + 210, vy + 292, 929919785, 4, 1, mu)
+
+        // Card 4: 7 Built-in Apps
+        fill_rr(vx + 48 + cw, vy + 228, cw, ch, card)
+        draw_bd(vx + 48 + cw, vy + 228, cw, ch, cwn)
+        draw_p(vx + 64 + cw, vy + 244, 15516644733643126, 7, 2, cwn)
+        draw_p((vx + 64 + cw) + 84, vy + 244, 28464450779704180, 7, 2, cwn)
+        draw_p((vx + 64 + cw) + 168, vy + 244, 31367006254035059, 7, 2, cwn)
+        draw_p(vx + 64 + cw, vy + 272, 18703171533890930, 7, 1, fg)
+        draw_p((vx + 64 + cw) + 42, vy + 272, 12420441581120620, 7, 1, fg)
+        draw_p((vx + 64 + cw) + 84, vy + 272, 12420385763779955, 7, 1, fg)
+        draw_p((vx + 64 + cw) + 126, vy + 272, 12420381384733807, 7, 1, fg)
+        draw_p((vx + 64 + cw) + 168, vy + 272, 32136664594738793, 7, 1, fg)
+        draw_p((vx + 64 + cw) + 210, vy + 272, 32773633455702881, 7, 1, fg)
+        draw_p((vx + 64 + cw) + 252, vy + 272, 27747, 2, 1, fg)
+        draw_p(vx + 64 + cw, vy + 292, 19266061083898985, 7, 1, mu)
+        draw_p((vx + 64 + cw) + 42, vy + 292, 32770279996486259, 7, 1, mu)
+        draw_p((vx + 64 + cw) + 84, vy + 292, 9042577439339552, 7, 1, mu)
+        draw_p((vx + 64 + cw) + 126, vy + 292, 23758682880045856, 7, 1, mu)
+        draw_p((vx + 64 + cw) + 168, vy + 292, 9056815259210819, 7, 1, mu)
+        draw_p((vx + 64 + cw) + 210, vy + 292, 35473954136939, 6, 1, mu)
+    } else if page == 1 {
+        // LIVE NETWORK PAGE
+        draw_p(vx + 24, vy + 20, 18684492414537061, 7, 2, ac)
+        draw_p((vx + 24) + 84, vy + 20, 32758214324209225, 7, 2, ac)
+        draw_p((vx + 24) + 168, vy + 20, 26831718604362819, 7, 2, ac)
+        draw_p((vx + 24) + 252, vy + 20, 22569990060264553, 7, 2, ac)
+        draw_p((vx + 24) + 336, vy + 20, 33325236747596656, 7, 2, ac)
+        draw_p((vx + 24) + 420, vy + 20, 1869509477, 4, 2, ac)
+        let mut lx = vx + 24
+        draw_p(lx, vy + 46, 22035600837001539, 7, 1, mu)
+        draw_p((lx) + 42, vy + 46, 14880, 2, 1, mu)
+        lx = draw_mac(lx + 54, vy + 46, 0, 1, fg)
+        draw_p(lx + 16, vy + 46, 20635883878297646, 7, 1, mu)
+        draw_p((lx + 16) + 42, vy + 46, 13561591940330784, 7, 1, mu)
+        draw_p((lx + 16) + 84, vy + 46, 9042690032934961, 7, 1, mu)
+        draw_p((lx + 16) + 126, vy + 46, 13561583350459954, 7, 1, mu)
+        draw_p((lx + 16) + 168, vy + 46, 9042522414870119, 7, 1, mu)
+        draw_p((lx + 16) + 210, vy + 46, 44450548628000, 6, 1, mu)
+        draw_int(lx + 264, vy + 46, ping_ms, 1, rgb(52, 211, 153))
+        fill_rr(vx + 20, vy + 70, vw - 40, vh - 90, th_win_bg(theme))
+        draw_bd(vx + 20, vy + 70, vw - 40, vh - 90, bd)
+        if http_len > 0 {
+            draw_multiline_ram(vx + 32, vy + 84, 108, 18, HTTP_OFF, http_len, 1, fg, 0)
+        } else {
+            draw_p(vx + 36, vy + 94, 18978023334944884, 7, 1, mu)
+            draw_p((vx + 36) + 42, vy + 94, 29384587342542181, 7, 1, mu)
+            draw_p((vx + 36) + 84, vy + 94, 9107557162705768, 7, 1, mu)
+            draw_p((vx + 36) + 126, vy + 94, 9391067903652980, 7, 1, mu)
+            draw_p((vx + 36) + 168, vy + 94, 31364807766732662, 7, 1, mu)
+            draw_p((vx + 36) + 210, vy + 94, 28464657100468853, 7, 1, mu)
+            draw_p((vx + 36) + 252, vy + 94, 30997897436095776, 7, 1, mu)
+            draw_p((vx + 36) + 294, vy + 94, 18386377576751188, 7, 1, mu)
+            draw_p((vx + 36) + 336, vy + 94, 18946922532325460, 7, 1, mu)
+            draw_p((vx + 36) + 378, vy + 94, 23732061662490656, 7, 1, mu)
+            draw_p((vx + 36) + 420, vy + 94, 1195725857, 4, 1, mu)
+            draw_p(vx + 36, vy + 118, 23759828776143214, 7, 1, ac2)
+            draw_p((vx + 36) + 42, vy + 118, 9096557346758701, 7, 1, ac2)
+            draw_p((vx + 36) + 84, vy + 118, 31073798013154848, 7, 1, ac2)
+            draw_p((vx + 36) + 126, vy + 118, 33059451819532392, 7, 1, ac2)
+            draw_p((vx + 36) + 168, vy + 118, 31370665008378423, 7, 1, ac2)
+            draw_p((vx + 36) + 210, vy + 118, 13000823863652666, 7, 1, ac2)
+            draw_p((vx + 36) + 252, vy + 118, 13854053611085929, 7, 1, ac2)
+            draw_p((vx + 36) + 294, vy + 118, 32405298020967272, 7, 1, ac2)
+            draw_p((vx + 36) + 336, vy + 118, 27411290433544564, 7, 1, ac2)
+            draw_p((vx + 36) + 378, vy + 118, 9061282257841714, 7, 1, ac2)
+            draw_p((vx + 36) + 420, vy + 118, 13003074443948088, 7, 1, ac2)
+            draw_p((vx + 36) + 462, vy + 118, 12334, 2, 1, ac2)
+            draw_p(vx + 36, vy + 142, 22362006794298734, 7, 1, fg)
+            draw_p((vx + 36) + 42, vy + 142, 9130848920753253, 7, 1, fg)
+            draw_p((vx + 36) + 84, vy + 142, 32208133186020384, 7, 1, fg)
+            draw_p((vx + 36) + 126, vy + 142, 32784620940042352, 7, 1, fg)
+            draw_p((vx + 36) + 168, vy + 142, 29676261754285856, 7, 1, fg)
+            draw_p((vx + 36) + 210, vy + 142, 9123087730568806, 7, 1, fg)
+            draw_p((vx + 36) + 252, vy + 142, 29668260231192608, 7, 1, fg)
+            draw_p((vx + 36) + 294, vy + 142, 439788790632, 5, 1, fg)
+        }
+    } else if page == 2 {
+        // PUNK 0.7.0 DOCS PAGE
+        draw_p(vx + 24, vy + 22, 31654314495717422, 7, 2, ac)
+        draw_p((vx + 24) + 84, vy + 22, 15531907951373600, 7, 2, ac)
+        draw_p((vx + 24) + 168, vy + 22, 9061282290671699, 7, 2, ac)
+        draw_p((vx + 24) + 252, vy + 22, 28548158749962099, 7, 2, ac)
+        draw_p((vx + 24) + 336, vy + 22, 32762578011648116, 7, 2, ac)
+        draw_p((vx + 24) + 420, vy + 22, 29675172347342439, 7, 2, ac)
+        draw_p((vx + 24) + 504, vy + 22, 9081345111255404, 7, 2, ac)
+        draw_p((vx + 24) + 588, vy + 22, 25970, 2, 2, ac)
+        draw_p(vx + 24, vy + 50, 29107871290843694, 7, 1, rgb(52, 211, 153))
+        draw_p((vx + 24) + 42, vy + 50, 27988537432372590, 7, 1, rgb(52, 211, 153))
+        draw_p((vx + 24) + 84, vy + 50, 30236988227923300, 7, 1, rgb(52, 211, 153))
+        draw_p((vx + 24) + 126, vy + 50, 28558918770060907, 7, 1, rgb(52, 211, 153))
+        draw_p((vx + 24) + 168, vy + 50, 9042916741762377, 7, 1, rgb(52, 211, 153))
+        draw_p((vx + 24) + 210, vy + 50, 23679284820406369, 7, 1, rgb(52, 211, 153))
+        draw_p((vx + 24) + 252, vy + 50, 27980806453603888, 7, 1, rgb(52, 211, 153))
+        draw_p((vx + 24) + 294, vy + 50, 9042916741755441, 7, 1, rgb(52, 211, 153))
+        draw_p((vx + 24) + 336, vy + 50, 13284510482527593, 7, 1, rgb(52, 211, 153))
+        draw_p((vx + 24) + 378, vy + 50, 32762642433777734, 7, 1, rgb(52, 211, 153))
+        draw_p((vx + 24) + 420, vy + 50, 29687249421488239, 7, 1, rgb(52, 211, 153))
+        draw_p((vx + 24) + 462, vy + 50, 6909556, 3, 1, rgb(52, 211, 153))
+        fill_rr(vx + 24, vy + 76, vw - 48, 166, card)
+        draw_bd(vx + 24, vy + 76, vw - 48, 166, bd)
+        draw_p(vx + 40, vy + 92, 28831533010542957, 7, 2, ac)
+        draw_p((vx + 40) + 84, vy + 92, 31569694227982646, 7, 2, ac)
+        draw_p((vx + 40) + 168, vy + 92, 14685216558758432, 7, 2, ac)
+        draw_p((vx + 40) + 252, vy + 92, 29614470261139561, 7, 2, ac)
+        draw_p((vx + 40) + 336, vy + 92, 16361184902261024, 7, 2, ac)
+        draw_p((vx + 40) + 420, vy + 92, 12734682877015072, 7, 2, ac)
+        draw_p((vx + 40) + 504, vy + 92, 123, 1, 2, ac)
+        draw_p(vx + 40, vy + 116, 9042521610151284, 7, 1, fg)
+        draw_p((vx + 40) + 42, vy + 116, 33058389590894112, 7, 1, fg)
+        draw_p((vx + 40) + 84, vy + 116, 33812439819382560, 7, 1, fg)
+        draw_p((vx + 40) + 126, vy + 116, 34657072228367648, 7, 1, fg)
+        draw_p((vx + 40) + 168, vy + 116, 28548215521438054, 7, 1, fg)
+        draw_p((vx + 40) + 210, vy + 116, 9139279131338857, 7, 1, fg)
+        draw_p((vx + 40) + 252, vy + 116, 9142578375630973, 7, 1, fg)
+        draw_p((vx + 40) + 294, vy + 116, 9118715721621627, 7, 1, fg)
+        draw_p((vx + 40) + 336, vy + 116, 544743549, 4, 1, fg)
+        draw_p(vx + 40, vy + 134, 125, 1, 2, ac)
+        draw_p(vx + 40, vy + 160, 28831533177596270, 7, 2, ac)
+        draw_p((vx + 40) + 84, vy + 160, 673783931, 4, 2, ac)
+        draw_p(vx + 40, vy + 184, 9042521609758068, 7, 1, rgb(52, 211, 153))
+        draw_p((vx + 40) + 42, vy + 184, 9127550481621536, 7, 1, rgb(52, 211, 153))
+        draw_p((vx + 40) + 84, vy + 184, 17205580827877222, 7, 1, rgb(52, 211, 153))
+        draw_p((vx + 40) + 126, vy + 184, 29674085367949364, 7, 1, rgb(52, 211, 153))
+        draw_p((vx + 40) + 168, vy + 184, 13573703713435689, 7, 1, rgb(52, 211, 153))
+        draw_p((vx + 40) + 210, vy + 184, 9042586280939617, 7, 1, rgb(52, 211, 153))
+        draw_p((vx + 40) + 252, vy + 184, 27984105910072632, 7, 1, rgb(52, 211, 153))
+        draw_p((vx + 40) + 294, vy + 184, 9051422253411429, 7, 1, rgb(52, 211, 153))
+        draw_p((vx + 40) + 336, vy + 184, 32496204977884449, 7, 1, rgb(52, 211, 153))
+        draw_p((vx + 40) + 378, vy + 184, 41, 1, 1, rgb(52, 211, 153))
+        draw_p(vx + 40, vy + 204, 9042521609367410, 7, 1, rgb(251, 191, 36))
+        draw_p((vx + 40) + 42, vy + 204, 9122787183435824, 7, 1, rgb(251, 191, 36))
+        draw_p((vx + 40) + 84, vy + 204, 12998689332148533, 7, 1, rgb(251, 191, 36))
+        draw_p((vx + 40) + 126, vy + 204, 9142578275771999, 7, 1, rgb(251, 191, 36))
+        draw_p((vx + 40) + 168, vy + 204, 32481171885944181, 7, 1, rgb(251, 191, 36))
+        draw_p((vx + 40) + 210, vy + 204, 32686703317641516, 7, 1, rgb(251, 191, 36))
+        draw_p((vx + 40) + 252, vy + 204, 9116516396920872, 7, 1, rgb(251, 191, 36))
+        draw_p((vx + 40) + 294, vy + 204, 29603389313392690, 7, 1, rgb(251, 191, 36))
+        draw_p((vx + 40) + 336, vy + 204, 58502440099965, 6, 1, rgb(251, 191, 36))
+        draw_p(vx + 40, vy + 222, 125, 1, 2, ac)
+        draw_p(vx + 24, vy + 260, 23751042032563315, 7, 1, fg)
+        draw_p((vx + 24) + 42, vy + 260, 16361249360457014, 7, 1, fg)
+        draw_p((vx + 24) + 84, vy + 260, 14672180793456180, 7, 1, fg)
+        draw_p((vx + 24) + 126, vy + 260, 9042916741759314, 7, 1, fg)
+        draw_p((vx + 24) + 168, vy + 260, 21733170714067314, 7, 1, fg)
+        draw_p((vx + 24) + 210, vy + 260, 27980604706407756, 7, 1, fg)
+        draw_p((vx + 24) + 252, vy + 260, 19762845874945056, 7, 1, fg)
+        draw_p((vx + 24) + 294, vy + 260, 9100955275042896, 7, 1, fg)
+        draw_p((vx + 24) + 336, vy + 260, 19478063957942396, 7, 1, fg)
+        draw_p((vx + 24) + 378, vy + 260, 9042681377338162, 7, 1, fg)
+        draw_p((vx + 24) + 420, vy + 260, 12740260816639539, 7, 1, fg)
+        draw_p((vx + 24) + 462, vy + 260, 3295565, 3, 1, fg)
+        draw_p(vx + 24, vy + 282, 18376276420606496, 7, 1, mu)
+        draw_p((vx + 24) + 42, vy + 282, 9042581991224686, 7, 1, mu)
+        draw_p((vx + 24) + 84, vy + 282, 30153433833366379, 7, 1, mu)
+        draw_p((vx + 24) + 126, vy + 282, 9056872337469294, 7, 1, mu)
+        draw_p((vx + 24) + 168, vy + 282, 9042916741762124, 7, 1, mu)
+        draw_p((vx + 24) + 210, vy + 282, 21765032194372640, 7, 1, mu)
+        draw_p((vx + 24) + 252, vy + 282, 9143676678333810, 7, 1, mu)
+        draw_p((vx + 24) + 294, vy + 282, 31293666062656288, 7, 1, mu)
+        draw_p((vx + 24) + 336, vy + 282, 21483701831498784, 7, 1, mu)
+        draw_p((vx + 24) + 378, vy + 282, 9102114278305636, 7, 1, mu)
+        draw_p((vx + 24) + 420, vy + 282, 28464455393502574, 7, 1, mu)
+        draw_p((vx + 24) + 462, vy + 282, 1936289646, 4, 1, mu)
+    } else if page == 3 {
+        // REAL HONEST BENCHMARKS PAGE
+        draw_p(vx + 24, vy + 22, 31654314495717422, 7, 2, rgb(52, 211, 153))
+        draw_p((vx + 24) + 84, vy + 22, 15531907954926962, 7, 2, rgb(52, 211, 153))
+        draw_p((vx + 24) + 168, vy + 22, 29667475413278786, 7, 2, rgb(52, 211, 153))
+        draw_p((vx + 24) + 252, vy + 22, 28550345880592754, 7, 2, rgb(52, 211, 153))
+        draw_p((vx + 24) + 336, vy + 22, 30244404460285815, 7, 2, rgb(52, 211, 153))
+        draw_p((vx + 24) + 420, vy + 22, 28554456181448774, 7, 2, rgb(52, 211, 153))
+        draw_p((vx + 24) + 504, vy + 22, 107148501938729, 6, 2, rgb(52, 211, 153))
+        draw_p(vx + 24, vy + 58, 21785093902334240, 7, 1, fg)
+        draw_p((vx + 24) + 42, vy + 58, 13264814346359668, 7, 1, fg)
+        draw_p((vx + 24) + 84, vy + 58, 32199693872146485, 7, 1, fg)
+        draw_p((vx + 24) + 126, vy + 58, 21709236206774586, 7, 1, fg)
+        draw_p((vx + 24) + 168, vy + 58, 9042866633337632, 7, 1, fg)
+        draw_p((vx + 24) + 210, vy + 58, 13843079884729715, 7, 1, fg)
+        draw_p((vx + 24) + 252, vy + 58, 9042916741763701, 7, 1, fg)
+        draw_p((vx + 24) + 294, vy + 58, 32497303934613560, 7, 1, fg)
+        draw_p((vx + 24) + 336, vy + 58, 9127540482407456, 7, 1, fg)
+        draw_p((vx + 24) + 378, vy + 58, 9120875817217359, 7, 1, fg)
+        draw_p((vx + 24) + 420, vy + 58, 14390623708066592, 7, 1, fg)
+        draw_p((vx + 24) + 462, vy + 58, 28019, 2, 1, fg)
+        fill_rr(vx + 24, vy + 76, 175, 16, rgb(52, 211, 153))
+        fill_rr(vx + 24, vy + 96, 215, 16, rgb(249, 115, 22))
+        fill_rr(vx + 24, vy + 116, 312, 16, rgb(96, 165, 250))
+        draw_p(vx + 24, vy + 148, 21780699965385826, 7, 1, fg)
+        draw_p((vx + 24) + 42, vy + 148, 32210691892195376, 7, 1, fg)
+        draw_p((vx + 24) + 84, vy + 148, 33834378777468960, 7, 1, fg)
+        draw_p((vx + 24) + 126, vy + 148, 31654314495718702, 7, 1, fg)
+        draw_p((vx + 24) + 168, vy + 148, 16102487063994400, 7, 1, fg)
+        draw_p((vx + 24) + 210, vy + 148, 34938220654045984, 7, 1, fg)
+        draw_p((vx + 24) + 252, vy + 148, 15531908354043251, 7, 1, fg)
+        draw_p((vx + 24) + 294, vy + 148, 9042916741769059, 7, 1, fg)
+        draw_p((vx + 24) + 336, vy + 148, 27901401668722743, 7, 1, fg)
+        draw_p((vx + 24) + 378, vy + 148, 50797486304627, 6, 1, fg)
+        fill_rr(vx + 24, vy + 166, 255, 16, rgb(52, 211, 153))
+        fill_rr(vx + 24, vy + 186, 304, 16, rgb(129, 140, 248))
+        fill_rr(vx + 24, vy + 206, 316, 16, rgb(96, 165, 250))
+        draw_p(vx + 24, vy + 238, 18981334766605172, 7, 1, fg)
+        draw_p((vx + 24) + 42, vy + 238, 27428915822216012, 7, 1, fg)
+        draw_p((vx + 24) + 84, vy + 238, 20593002923716725, 7, 1, fg)
+        draw_p((vx + 24) + 126, vy + 238, 31080033429631287, 7, 1, fg)
+        draw_p((vx + 24) + 168, vy + 238, 9127540482912558, 7, 1, fg)
+        draw_p((vx + 24) + 210, vy + 238, 14109256440160288, 7, 1, fg)
+        draw_p((vx + 24) + 252, vy + 238, 34938220657730336, 7, 1, fg)
+        draw_p((vx + 24) + 294, vy + 238, 13561604891241843, 7, 1, fg)
+        draw_p((vx + 24) + 336, vy + 238, 9051391081335618, 7, 1, fg)
+        draw_p((vx + 24) + 378, vy + 238, 11575797938659410, 7, 1, fg)
+        draw_p((vx + 24) + 420, vy + 238, 33059514868575798, 7, 1, fg)
+        draw_p((vx + 24) + 462, vy + 238, 14953828220676148, 7, 1, fg)
+        draw_p((vx + 24) + 504, vy + 238, 50805710078505, 6, 1, fg)
+        fill_rr(vx + 24, vy + 256, 95, 16, rgb(52, 211, 153))
+        fill_rr(vx + 24, vy + 276, 290, 16, rgb(96, 165, 250))
+        fill_rr(vx + 24, vy + 296, 360, 16, rgb(249, 115, 22))
+    } else {
+        // HARDWARE DRIVERS DIAGNOSTICS
+        draw_p(vx + 24, vy + 22, 24001541197283937, 7, 2, rgb(251, 191, 36))
+        draw_p((vx + 24) + 84, vy + 22, 32199392591443041, 7, 2, rgb(251, 191, 36))
+        draw_p((vx + 24) + 168, vy + 22, 30434792729371767, 7, 2, rgb(251, 191, 36))
+        draw_p((vx + 24) + 252, vy + 22, 27428851399553641, 7, 2, rgb(251, 191, 36))
+        draw_p((vx + 24) + 336, vy + 22, 33325588094476660, 7, 2, rgb(251, 191, 36))
+        draw_p((vx + 24) + 420, vy + 22, 7498104, 3, 2, rgb(251, 191, 36))
+        for i in 0..6 {
+            let ry = vy + 62 + i * 44
+            fill_rr(vx + 24, ry, vw - 48, 36, card)
+            let on = (drv & (1 << i)) != 0
+            if i == 0 {
+                draw_p(vx + 40, ry + 13, 20073049887878432, 7, 1, fg)
+                draw_p((vx + 40) + 42, ry + 13, 9100955275042887, 7, 1, fg)
+                draw_p((vx + 40) + 84, ry + 13, 22324622946104677, 7, 1, fg)
+                draw_p((vx + 40) + 126, ry + 13, 18981334956515379, 7, 1, fg)
+                draw_p((vx + 40) + 168, ry + 13, 14123649534795819, 7, 1, fg)
+                draw_p((vx + 40) + 210, ry + 13, 9097639675053167, 7, 1, fg)
+                draw_p((vx + 40) + 252, ry + 13, 33040789967749749, 7, 1, fg)
+                draw_p((vx + 40) + 294, ry + 13, 1717986674, 4, 1, fg)
+            } else if i == 1 {
+                draw_p(vx + 40, ry + 13, 21183483617488160, 7, 1, fg)
+                draw_p((vx + 40) + 42, ry + 13, 9100955275042899, 7, 1, fg)
+                draw_p((vx + 40) + 84, ry + 13, 29675202176963685, 7, 1, fg)
+                draw_p((vx + 40) + 126, ry + 13, 33904855939577204, 7, 1, fg)
+                draw_p((vx + 40) + 168, ry + 13, 9054617125208608, 7, 1, fg)
+                draw_p((vx + 40) + 210, ry + 13, 20346755271583097, 7, 1, fg)
+                draw_p((vx + 40) + 252, ry + 13, 422775452260, 5, 1, fg)
+            } else if i == 2 {
+                draw_p(vx + 40, ry + 13, 21760800236514592, 7, 1, fg)
+                draw_p((vx + 40) + 42, ry + 13, 9100955275042881, 7, 1, fg)
+                draw_p((vx + 40) + 84, ry + 13, 27711470115845221, 7, 1, fg)
+                draw_p((vx + 40) + 126, ry + 13, 22640496752223602, 7, 1, fg)
+                draw_p((vx + 40) + 168, ry + 13, 9059015139618160, 7, 1, fg)
+                draw_p((vx + 40) + 210, ry + 13, 30510693625720436, 7, 1, fg)
+                draw_p((vx + 40) + 252, ry + 13, 28554455135834195, 7, 1, fg)
+                draw_p((vx + 40) + 294, ry + 13, 13284438691033140, 7, 1, fg)
+                draw_p((vx + 40) + 336, ry + 13, 50, 1, 1, fg)
+            } else if i == 3 {
+                draw_p(vx + 40, ry + 13, 24016916492332320, 7, 1, fg)
+                draw_p((vx + 40) + 42, ry + 13, 9083367431624019, 7, 1, fg)
+                draw_p((vx + 40) + 84, ry + 13, 18632462273902664, 7, 1, fg)
+                draw_p((vx + 40) + 126, ry + 13, 18939226442658676, 7, 1, fg)
+                draw_p((vx + 40) + 168, ry + 13, 9081345128297071, 7, 1, fg)
+                draw_p((vx + 40) + 210, ry + 13, 30518480446964341, 7, 1, fg)
+                draw_p((vx + 40) + 252, ry + 13, 115, 1, 1, fg)
+            } else if i == 4 {
+                draw_p(vx + 40, ry + 13, 19231880542956832, 7, 1, fg)
+                draw_p((vx + 40) + 42, ry + 13, 9083367435752265, 7, 1, fg)
+                draw_p((vx + 40) + 84, ry + 13, 21761861718328905, 7, 1, fg)
+                draw_p((vx + 40) + 126, ry + 13, 21468373952582484, 7, 1, fg)
+                draw_p((vx + 40) + 168, ry + 13, 19506573903423862, 7, 1, fg)
+                draw_p((vx + 40) + 210, ry + 13, 28464458763612978, 7, 1, fg)
+                draw_p((vx + 40) + 252, ry + 13, 9097794633871191, 7, 1, fg)
+                draw_p((vx + 40) + 294, ry + 13, 491395507497, 5, 1, fg)
+            } else {
+                draw_p(vx + 40, ry + 13, 22031275801980192, 7, 1, fg)
+                draw_p((vx + 40) + 42, ry + 13, 9083367435752265, 7, 1, fg)
+                draw_p((vx + 40) + 84, ry + 13, 21761861718330949, 7, 1, fg)
+                draw_p((vx + 40) + 126, ry + 13, 23739896238383144, 7, 1, fg)
+                draw_p((vx + 40) + 168, ry + 13, 21508055453679954, 7, 1, fg)
+                draw_p((vx + 40) + 210, ry + 13, 22569990065894447, 7, 1, fg)
+                draw_p((vx + 40) + 252, ry + 13, 20621672636695630, 7, 1, fg)
+                draw_p((vx + 40) + 294, ry + 13, 91462742265897, 6, 1, fg)
+            }
+            let bcol = if on { rgb(22, 101, 52) } else { rgb(127, 29, 29) }
+            fill_rr(vx + vw - 118, ry + 7, 78, 22, bcol)
+            if on {
+                draw_p(vx + vw - 104, ry + 14, 87197705915973, 6, 1, rgb(134, 239, 172))
+            } else {
+                draw_p(vx + vw - 106, ry + 14, 22313790901669445, 7, 1, rgb(252, 165, 165))
+            }
+        }
+    }
+
+    // Bottom status line
+    let sy = wy + wh - 28
+    draw_p(wx + 18, sy + 6, 19499054338887248, 7, 1, mu)
+    draw_p((wx + 18) + 42, sy + 6, 9099847339559248, 7, 1, mu)
+    draw_p((wx + 18) + 84, sy + 6, 9042916741760577, 7, 1, mu)
+    draw_p((wx + 18) + 126, sy + 6, 23700188426430835, 7, 1, mu)
+    draw_p((wx + 18) + 168, sy + 6, 30153146401562692, 7, 1, mu)
+    draw_p((wx + 18) + 210, sy + 6, 31372788000697666, 7, 1, mu)
+    draw_p((wx + 18) + 252, sy + 6, 33044861416731247, 7, 1, mu)
+    draw_p((wx + 18) + 294, sy + 6, 12743805390515045, 7, 1, mu)
+    draw_p((wx + 18) + 336, sy + 6, 32123471238537264, 7, 1, mu)
+    draw_p((wx + 18) + 378, sy + 6, 139257799267, 5, 1, mu)
+}
+
+// ============================================================================
+// APP 1: punkTerm Interactive Shell
+// ============================================================================
+fn draw_app_terminal(wx: i64, wy: i64, ww: i64, wh: i64, theme: i64, tlen: i64, cmd_len: i64) -> void {
+    draw_win_frame(wx, wy, ww, wh, theme)
+    let ac = th_accent(theme)
+    draw_p(wx + 76, wy + 12, 31654314499138930, 7, 2, th_fg(theme))
+    draw_p((wx + 76) + 84, wy + 12, 30716095029583986, 7, 2, th_fg(theme))
+    draw_p((wx + 76) + 168, wy + 12, 31366267502884206, 7, 2, th_fg(theme))
+    draw_p((wx + 76) + 252, wy + 12, 117988442930723, 6, 2, th_fg(theme))
+    fill_rr(wx + 14, wy + 48, ww - 28, wh - 100, rgb(9, 13, 22))
+    draw_bd(wx + 14, wy + 48, ww - 28, wh - 100, th_border(theme))
+    draw_multiline_ram(wx + 24, wy + 58, 108, 24, TERM_OFF, tlen, 1, rgb(186, 230, 253), 0)
+    // Interactive command input bar
+    let iy = wy + wh - 42
+    fill_rr(wx + 14, iy, ww - 28, 30, rgb(15, 23, 42))
+    draw_bd(wx + 14, iy, ww - 28, 30, ac)
+    draw_p(wx + 24, iy + 8, 32210671827447925, 7, 2, rgb(52, 211, 153))
+    draw_p((wx + 24) + 84, iy + 8, 31080235881102883, 7, 2, rgb(52, 211, 153))
+    let nx = draw_ram(wx + 202, iy + 8, TERM_CMD, cmd_len, 2, rgb(248, 250, 252))
+    uefi_fill_rect(nx + 3, iy + 7, 8, 16, ac)
+}
+
+// ============================================================================
+// APP 2: Files — Real FAT32 UEFI Disk Explorer
+// ============================================================================
+fn draw_app_files(wx: i64, wy: i64, ww: i64, wh: i64, theme: i64, list_len: i64) -> void {
+    draw_win_frame(wx, wy, ww, wh, theme)
+    let fg = th_fg(theme)
+    let mu = th_muted(theme)
+    let card = th_card_bg(theme)
+    let bd = th_border(theme)
+    draw_p(wx + 76, wy + 12, 19819162649174048, 7, 2, fg)
+    draw_p((wx + 76) + 84, wy + 12, 12701697193625161, 7, 2, fg)
+    draw_p((wx + 76) + 168, wy + 12, 9084445654200864, 7, 2, fg)
+    draw_p((wx + 76) + 252, wy + 12, 24329359614371104, 7, 2, fg)
+    draw_p((wx + 76) + 336, wy + 12, 2633513, 3, 2, fg)
+    // Top action bar
+    fill_rr(wx + 16, wy + 48, ww - 32, 34, card)
+    draw_bd(wx + 16, wy + 48, ww - 32, 34, bd)
+    draw_p(wx + 28, wy + 61, 21796123361688096, 7, 1, mu)
+    draw_p((wx + 28) + 42, wy + 61, 13264646392071753, 7, 1, mu)
+    draw_p((wx + 28) + 84, wy + 61, 26831697082338373, 7, 1, mu)
+    draw_p((wx + 28) + 126, wy + 61, 26817403413684051, 7, 1, mu)
+    draw_p((wx + 28) + 168, wy + 61, 25142894332291360, 7, 1, mu)
+    draw_p((wx + 28) + 210, wy + 61, 9042577439334467, 7, 1, mu)
+    draw_p((wx + 28) + 252, wy + 61, 30515173204713760, 7, 1, mu)
+    draw_p((wx + 28) + 294, wy + 61, 28826361898497135, 7, 1, mu)
+    draw_p((wx + 28) + 336, wy + 61, 9129727783477353, 7, 1, mu)
+    draw_p((wx + 28) + 378, wy + 61, 30997914816768837, 7, 1, mu)
+    draw_p((wx + 28) + 420, wy + 61, 6580596, 3, 1, mu)
+    fill_rr(wx + ww - 114, wy + 53, 90, 24, rgb(37, 99, 235))
+    draw_p(wx + ww - 98, wy + 61, 23192438770594664, 7, 1, rgb(255, 255, 255))
+
+    // Parse newline-separated filenames in FS_LIST_OFF and render sleek rows!
+    let mut row = 0
+    let mut p = 0
+    while p < list_len && row < 10 {
+        let start = p
+        while p < list_len && uefi_mem_r8(FS_LIST_OFF + p) != 10 { p += 1 }
+        let flen = p - start
+        if flen > 0 && !(flen == 1 && uefi_mem_r8(FS_LIST_OFF + start) == 46) &&
+           !(flen == 2 && uefi_mem_r8(FS_LIST_OFF + start) == 46 && uefi_mem_r8(FS_LIST_OFF + start + 1) == 46) {
+            let ry = wy + 94 + row * 38
+            fill_rr(wx + 16, ry, ww - 32, 32, card)
+            draw_bd(wx + 16, ry, ww - 32, 32, bd)
+            // File badge
+            fill_rr(wx + 26, ry + 6, 28, 20, rgb(217, 119, 6))
+            draw_p(wx + 31, ry + 12, 18003, 2, 1, rgb(255, 255, 255))
+            draw_ram(wx + 66, ry + 9, FS_LIST_OFF + start, flen, 2, fg)
+            draw_p(wx + ww - 116, ry + 12, 19775078261727302, 7, 1, mu)
+            draw_p((wx + ww - 116) + 42, ry + 12, 6909029, 3, 1, mu)
+            row += 1
+        }
+        p += 1
+    }
+}
+
+// ============================================================================
+// APP 3: punkEdit Studio — Real Text & Code Editor with FAT32 Save/Load
+// ============================================================================
+fn draw_app_editor(wx: i64, wy: i64, ww: i64, wh: i64, theme: i64, elen: i64, saved_ok: i64) -> void {
+    draw_win_frame(wx, wy, ww, wh, theme)
+    let fg = th_fg(theme)
+    let bd = th_border(theme)
+    draw_p(wx + 76, wy + 12, 31654314498155625, 7, 2, fg)
+    draw_p((wx + 76) + 84, wy + 12, 32686640106660969, 7, 2, fg)
+    draw_p((wx + 76) + 168, wy + 12, 122183769464864, 6, 2, fg)
+    draw_ram(wx + 316, wy + 12, EDIT_NAME, 24, 2, th_accent(theme))
+
+    // Editor toolbar: [Save to FAT32]  [Load WELCOME.TXT]  [Clear]
+    let ty = wy + 46
+    fill_rr(wx + 16, ty, 134, 28, rgb(22, 163, 74))
+    draw_p(wx + 28, ty + 10, 23469584197645423, 7, 1, rgb(255, 255, 255))
+    draw_p((wx + 28) + 42, ty + 10, 138586714987, 5, 1, rgb(255, 255, 255))
+    fill_rr(wx + 160, ty, 134, 28, rgb(37, 99, 235))
+    draw_p(wx + 172, ty + 10, 21514562312361829, 7, 1, rgb(255, 255, 255))
+    draw_p((wx + 172) + 42, ty + 10, 465524714853, 5, 1, rgb(255, 255, 255))
+    fill_rr(wx + 304, ty, 78, 28, th_card_bg(theme))
+    draw_bd(wx + 304, ty, 78, 28, bd)
+    draw_p(wx + 324, ty + 10, 289581392242, 5, 1, fg)
+    if saved_ok == 1 {
+        draw_p(wx + 400, ty + 10, 23469584202080368, 7, 1, rgb(74, 222, 128))
+        draw_p((wx + 400) + 42, ty + 10, 28554812663755877, 7, 1, rgb(74, 222, 128))
+        draw_p((wx + 400) + 84, ty + 10, 31090256675632239, 7, 1, rgb(74, 222, 128))
+        draw_p((wx + 400) + 126, ty + 10, 9084445654200865, 7, 1, rgb(74, 222, 128))
+    }
+
+    // Code surface with line numbers
+    fill_rr(wx + 16, wy + 84, ww - 32, wh - 118, rgb(10, 15, 26))
+    draw_bd(wx + 16, wy + 84, ww - 32, wh - 118, bd)
+    uefi_fill_rect(wx + 52, wy + 85, 1, wh - 120, rgb(30, 41, 59))
+    draw_multiline_ram(wx + 22, wy + 94, 96, 22, EDIT_OFF, elen, 1, rgb(226, 232, 240), 1)
+    let sy = wy + wh - 26
+    draw_p(wx + 18, sy + 4, 23777421683614825, 7, 1, th_muted(theme))
+    draw_p((wx + 18) + 42, sy + 4, 32199625174448416, 7, 1, th_muted(theme))
+    draw_p((wx + 18) + 84, sy + 4, 32773282229152116, 7, 1, th_muted(theme))
+    draw_p((wx + 18) + 126, sy + 4, 9042916741759585, 7, 1, th_muted(theme))
+    draw_p((wx + 18) + 168, sy + 4, 27984166245196645, 7, 1, th_muted(theme))
+    draw_p((wx + 18) + 210, sy + 4, 9059014905066597, 7, 1, th_muted(theme))
+    draw_p((wx + 18) + 252, sy + 4, 32123827608645743, 7, 1, th_muted(theme))
+    draw_p((wx + 18) + 294, sy + 4, 32216126165360764, 7, 1, th_muted(theme))
+    draw_p((wx + 18) + 336, sy + 4, 9042669132342643, 7, 1, th_muted(theme))
+    draw_p((wx + 18) + 378, sy + 4, 14880, 2, 1, th_muted(theme))
+    draw_int(wx + 406, sy + 4, elen, 1, th_accent(theme))
+}
+
+// ============================================================================
+// APP 4: System Monitor — Live Telemetry & Activity Waveform
+// ============================================================================
+fn draw_app_monitor(wx: i64, wy: i64, ww: i64, wh: i64, theme: i64, w: i64, h: i64, drv: i64, tick: i64) -> void {
+    draw_win_frame(wx, wy, ww, wh, theme)
+    let fg = th_fg(theme)
+    let mu = th_muted(theme)
+    let ac = th_accent(theme)
+    let card = th_card_bg(theme)
+    let bd = th_border(theme)
+    draw_p(wx + 76, wy + 12, 23495959847988512, 7, 2, fg)
+    draw_p((wx + 76) + 84, wy + 12, 21796093213044594, 7, 2, fg)
+    draw_p((wx + 76) + 168, wy + 12, 9042577439344737, 7, 2, fg)
+    draw_p((wx + 76) + 252, wy + 12, 32198611243787552, 7, 2, fg)
+    draw_p((wx + 76) + 336, wy + 12, 23755414276236660, 7, 2, fg)
+    draw_p((wx + 76) + 420, wy + 12, 29305, 2, 2, fg)
+
+    let cw = (ww - 48) / 3
+    // Metric Card 1: Display
+    fill_rr(wx + 16, wy + 52, cw, 82, card)
+    draw_bd(wx + 16, wy + 52, cw, 82, ac)
+    draw_p(wx + 28, wy + 64, 24001541197285199, 7, 1, mu)
+    draw_p((wx + 28) + 42, wy + 64, 22553476335890540, 7, 1, mu)
+    draw_p((wx + 28) + 84, wy + 64, 24953, 2, 1, mu)
+    let mut cx = draw_int(wx + 28, wy + 86, w, 2, fg)
+    draw_ch(cx, wy + 86, 120, 2, ac) cx += 12
+    draw_int(cx, wy + 86, h, 2, fg)
+    draw_p(wx + 28, wy + 114, 14410394318238752, 7, 1, ac)
+    draw_p((wx + 28) + 42, wy + 114, 23769746579353452, 7, 1, ac)
+    draw_p((wx + 28) + 84, wy + 114, 31369205559414048, 7, 1, ac)
+    draw_p((wx + 28) + 126, wy + 114, 18684428094174566, 7, 1, ac)
+
+    // Metric Card 2: Memory
+    fill_rr(wx + 24 + cw, wy + 52, cw, 82, card)
+    draw_bd(wx + 24 + cw, wy + 52, cw, 82, rgb(52, 211, 153))
+    draw_p(wx + 36 + cw, wy + 64, 21222165406116896, 7, 1, mu)
+    draw_p((wx + 36 + cw) + 42, wy + 64, 20377667490556704, 7, 1, mu)
+    draw_p((wx + 36 + cw) + 84, wy + 64, 18684428094174566, 7, 1, mu)
+    draw_p(wx + 36 + cw, wy + 86, 13847490500182560, 7, 2, fg)
+    draw_p((wx + 36 + cw) + 84, wy + 86, 11040, 2, 2, fg)
+    draw_int(wx + 144 + cw, wy + 86, (w * h * 4) / 1048576, 2, rgb(52, 211, 153))
+    draw_p(wx + 166 + cw, wy + 86, 19778, 2, 2, rgb(52, 211, 153))
+    draw_p(wx + 36 + cw, wy + 114, 25444290069022531, 7, 1, mu)
+    draw_p((wx + 36 + cw) + 42, wy + 114, 9042577439347572, 7, 1, mu)
+    draw_p((wx + 36 + cw) + 84, wy + 114, 27431068724383813, 7, 1, mu)
+    draw_p((wx + 36 + cw) + 126, wy + 114, 3355179, 3, 1, mu)
+
+    // Metric Card 3: Network TX/RX
+    fill_rr(wx + 32 + cw * 2, wy + 52, cw, 82, card)
+    draw_bd(wx + 32 + cw * 2, wy + 52, cw, 82, rgb(251, 191, 36))
+    draw_p(wx + 44 + cw * 2, wy + 64, 19499054338887248, 7, 1, mu)
+    draw_p((wx + 44 + cw * 2) + 42, wy + 64, 9083565524742766, 7, 1, mu)
+    draw_p((wx + 44 + cw * 2) + 84, wy + 64, 25972, 2, 1, mu)
+    let tx_c = net_get_stat(1)
+    let rx_c = net_get_stat(3)
+    draw_p(wx + 44 + cw * 2, wy + 86, 5527610, 3, 2, fg)
+    cx = draw_int(wx + 82 + cw * 2, wy + 86, tx_c, 2, rgb(251, 191, 36))
+    draw_p(cx + 12, wy + 86, 5396538, 3, 2, fg)
+    draw_int(cx + 50, wy + 86, rx_c, 2, rgb(52, 211, 153))
+    draw_mac(wx + 44 + cw * 2, wy + 114, 0, 1, mu)
+
+    // Live Frame / Scheduler Activity Graph
+    let gy = wy + 150
+    let gh = 160
+    fill_rr(wx + 16, gy, ww - 32, gh, rgb(9, 13, 22))
+    draw_bd(wx + 16, gy, ww - 32, gh, bd)
+    draw_p(wx + 28, gy + 12, 21508055453680495, 7, 1, ac)
+    draw_p((wx + 28) + 42, gy + 12, 30804396441433199, 7, 1, ac)
+    draw_p((wx + 28) + 84, gy + 12, 32123495468196712, 7, 1, ac)
+    draw_p((wx + 28) + 126, gy + 12, 28539428140315168, 7, 1, ac)
+    draw_p((wx + 28) + 168, gy + 12, 345567425381, 5, 1, ac)
+    for bi in 0..48 {
+        let idx = (tick + bi) % 48
+        let val = uefi_mem_r8(MON_RING + idx)
+        let mut bh = 16 + (val % 95)
+        if bh > 110 { bh = 110 }
+        let bx = wx + 32 + bi * 16
+        fill_rr(bx, gy + gh - 16 - bh, 11, bh, if (bi % 4) == 0 { ac } else { rgb(52, 211, 153) })
+    }
+
+    // Driver summary pills (full symmetric width across window)
+    let dy = wy + 328
+    for i in 0..6 {
+        let px = wx + 16 + i * 140
+        let on = (drv & (1 << i)) != 0
+        fill_rr(px, dy, 128, 42, card)
+        draw_bd(px, dy, 128, 42, if on { th_ok(theme) } else { rgb(248, 113, 113) })
+        if i == 0 {
+            draw_p(px + 14, dy + 14, 78410351136587, 6, 1, fg)
+        } else if i == 1 {
+            draw_p(px + 14, dy + 14, 82747982892875, 6, 1, fg)
+        } else if i == 2 {
+            draw_p(px + 14, dy + 14, 85003125935947, 6, 1, fg)
+        } else if i == 3 {
+            draw_p(px + 14, dy + 14, 5591874, 3, 1, fg)
+        } else if i == 4 {
+            draw_p(px + 14, dy + 14, 301743747890, 5, 1, fg)
+        } else {
+            draw_p(px + 14, dy + 14, 5129556, 3, 1, fg)
+        }
+        uefi_fill_rect(px + 104, dy + 16, 10, 10, if on { rgb(34, 197, 94) } else { rgb(239, 68, 68) })
+    }
+}
+
+// ============================================================================
+// APP 5: Calculator (64-bit Desktop Calculator)
+// ============================================================================
+fn draw_app_calc(wx: i64, wy: i64, ww: i64, wh: i64, theme: i64, cval: i64, cop: i64) -> void {
+    draw_win_frame(wx, wy, ww, wh, theme)
+    let fg = th_fg(theme)
+    let card = th_card_bg(theme)
+    let bd = th_border(theme)
+    draw_p(wx + 76, wy + 12, 18965941592616033, 7, 2, fg)
+    draw_p((wx + 76) + 84, wy + 12, 7630706, 3, 2, fg)
+    // Display
+    fill_rr(wx + 20, wy + 52, ww - 40, 62, th_bar_bg(theme))
+    draw_bd(wx + 20, wy + 52, ww - 40, 62, th_accent(theme))
+    draw_int(wx + 36, wy + 72, cval, 3, fg)
+    if cop > 0 { draw_ch(wx + ww - 48, wy + 72, cop, 2, th_accent(theme)) }
+
+    // 4x4 Keypad
+    let bw = (ww - 64) / 4
+    let bh = 54
+    for r in 0..4 {
+        for c in 0..4 {
+            let bx = wx + 20 + c * (bw + 8)
+            let by = wy + 130 + r * (bh + 8)
+            let is_op = c == 3 || (r == 3 && c != 1)
+            let bg = if c == 3 { rgb(37, 99, 235) } else if r == 3 && c == 0 { rgb(185, 28, 28) } else if r == 3 && c == 2 { rgb(22, 163, 74) } else { card }
+            let tf = if is_op { rgb(255, 255, 255) } else { fg }
+            fill_rr(bx, by, bw, bh, bg)
+            draw_bd(bx, by, bw, bh, bd)
+            let mut ch = 48
+            if r == 0 && c == 0 { ch = 55 } else if r == 0 && c == 1 { ch = 56 } else if r == 0 && c == 2 { ch = 57 } else if r == 0 && c == 3 { ch = 47 }
+            else if r == 1 && c == 0 { ch = 52 } else if r == 1 && c == 1 { ch = 53 } else if r == 1 && c == 2 { ch = 54 } else if r == 1 && c == 3 { ch = 42 }
+            else if r == 2 && c == 0 { ch = 49 } else if r == 2 && c == 1 { ch = 50 } else if r == 2 && c == 2 { ch = 51 } else if r == 2 && c == 3 { ch = 45 }
+            else if r == 3 && c == 0 { ch = 67 } else if r == 3 && c == 1 { ch = 48 } else if r == 3 && c == 2 { ch = 61 } else { ch = 43 }
+            draw_ch(bx + bw / 2 - 5, by + 18, ch, 2, tf)
+        }
+    }
+}
+
+// ============================================================================
+// APP 6: Settings & About — 4 Live Desktop Themes + System Power
+// ============================================================================
+fn draw_app_settings(wx: i64, wy: i64, ww: i64, wh: i64, theme: i64) -> void {
+    draw_win_frame(wx, wy, ww, wh, theme)
+    let fg = th_fg(theme)
+    let mu = th_muted(theme)
+    let ac = th_accent(theme)
+    let card = th_card_bg(theme)
+    let bd = th_border(theme)
+    draw_p(wx + 76, wy + 12, 23473973910662759, 7, 2, fg)
+    draw_p((wx + 76) + 84, wy + 12, 32404970443727471, 7, 2, fg)
+    draw_p((wx + 76) + 168, wy + 12, 33060254949666411, 7, 2, fg)
+    draw_p((wx + 76) + 252, wy + 12, 87218440908339, 6, 2, fg)
+
+    draw_mohawk(wx + 24, wy + 56, 4)
+    draw_p(wx + 106, wy + 60, 31654314498806560, 7, 2, ac)
+    draw_p((wx + 106) + 84, wy + 60, 13561595999299662, 7, 2, ac)
+    draw_p((wx + 106) + 168, wy + 60, 28561413018969454, 7, 2, ac)
+    draw_p((wx + 106) + 252, wy + 60, 9080185553235277, 7, 2, ac)
+    draw_p((wx + 106) + 336, wy + 60, 28556934422484293, 7, 2, ac)
+    draw_p((wx + 106) + 420, wy + 60, 77279888626473, 6, 2, ac)
+    draw_p(wx + 106, wy + 88, 18706444114468913, 7, 1, fg)
+    draw_p((wx + 106) + 42, wy + 88, 13563734897815072, 7, 1, fg)
+    draw_p((wx + 106) + 84, wy + 88, 31654314495717422, 7, 1, fg)
+    draw_p((wx + 106) + 126, wy + 88, 15531907951373600, 7, 1, fg)
+    draw_p((wx + 106) + 168, wy + 88, 9106591012823107, 7, 1, fg)
+    draw_p((wx + 106) + 210, wy + 88, 12420471596412704, 7, 1, fg)
+    draw_p((wx + 106) + 252, wy + 88, 21508021368138784, 7, 1, fg)
+    draw_p((wx + 106) + 294, wy + 88, 25444290069032041, 7, 1, fg)
+    draw_p((wx + 106) + 336, wy + 88, 27693588890150258, 7, 1, fg)
+    draw_p((wx + 106) + 378, wy + 88, 1864386371, 4, 1, fg)
+    draw_p(wx + 106, wy + 106, 19775078261727312, 7, 1, mu)
+    draw_p((wx + 106) + 42, wy + 106, 28554812663755877, 7, 1, mu)
+    draw_p((wx + 106) + 84, wy + 106, 31071533420716101, 7, 1, mu)
+    draw_p((wx + 106) + 126, wy + 106, 19783922138107936, 7, 1, mu)
+    draw_p((wx + 106) + 168, wy + 106, 23717909713473568, 7, 1, mu)
+    draw_p((wx + 106) + 210, wy + 106, 12138919243179127, 7, 1, mu)
+    draw_p((wx + 106) + 252, wy + 106, 27428851400463427, 7, 1, mu)
+    draw_p((wx + 106) + 294, wy + 106, 9054616618552929, 7, 1, mu)
+    draw_p((wx + 106) + 336, wy + 106, 32767054522106224, 7, 1, mu)
+    draw_p((wx + 106) + 378, wy + 106, 28787, 2, 1, mu)
+
+    draw_p(wx + 24, wy + 144, 19251844814761840, 7, 2, fg)
+    draw_p((wx + 24) + 84, wy + 144, 9100006609741088, 7, 2, fg)
+    draw_p((wx + 24) + 168, wy + 144, 11333131972078368, 7, 2, fg)
+    draw_p((wx + 24) + 252, wy + 144, 32773282162831468, 7, 2, fg)
+    draw_p((wx + 24) + 336, wy + 144, 34094109361530212, 7, 2, fg)
+    draw_p((wx + 24) + 420, wy + 144, 29662025100327209, 7, 2, fg)
+    draw_p((wx + 24) + 504, wy + 144, 58, 1, 2, fg)
+    let sw = (ww - 84) / 4
+    for i in 0..4 {
+        let sx = wx + 24 + i * (sw + 12)
+        let sy = wy + 176
+        fill_rr(sx, sy, sw, 92, card)
+        draw_bd(sx, sy, sw, 92, if theme == i { ac } else { bd })
+        // Theme preview color chips
+        fill_rr(sx + 12, sy + 14, sw - 24, 34, th_bar_bg(i))
+        fill_rr(sx + 18, sy + 22, 24, 18, th_accent(i))
+        fill_rr(sx + 48, sy + 22, 24, 18, th_accent2(i))
+        if i == 0 {
+            draw_p(sx + 14, sy + 62, 22344770989091169, 7, 1, fg)
+            draw_p((sx + 14) + 42, sy + 62, 110, 1, 1, fg)
+        } else if i == 1 {
+            draw_p(sx + 14, sy + 62, 22077585280222834, 7, 1, fg)
+            draw_p((sx + 14) + 42, sy + 62, 7304052, 3, 1, fg)
+        } else if i == 2 {
+            draw_p(sx + 14, sy + 62, 18992286955368565, 7, 1, fg)
+            draw_p((sx + 14) + 42, sy + 62, 28267, 2, 1, fg)
+        } else {
+            draw_p(sx + 14, sy + 62, 19247472554108776, 7, 1, fg)
+            draw_p((sx + 14) + 42, sy + 62, 116, 1, 1, fg)
+        }
+    }
+
+    // Power controls
+    fill_rr(wx + 24, wy + 296, 148, 36, rgb(37, 99, 235))
+    draw_p(wx + 56, wy + 307, 23192421541049376, 7, 1, rgb(255, 255, 255))
+    draw_p((wx + 56) + 42, wy + 307, 20547, 2, 1, rgb(255, 255, 255))
+    fill_rr(wx + 188, wy + 296, 148, 36, rgb(185, 28, 28))
+    draw_p(wx + 220, wy + 307, 22640556730622031, 7, 1, rgb(255, 255, 255))
+    draw_p((wx + 220) + 42, wy + 307, 26214, 2, 1, rgb(255, 255, 255))
+}

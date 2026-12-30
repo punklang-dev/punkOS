@@ -1,19 +1,42 @@
-#!/usr/bin/env bash
-set -euo pipefail
-cd "$(dirname "$0")"
-PUNK_BIN="${PUNK_BIN:-punk}"
-if command -v "$PUNK_BIN" >/dev/null 2>&1; then
-  mkdir -p EFI/BOOT
-  "$PUNK_BIN" --target=uefi punkos.pnk EFI/BOOT/BOOTX64.EFI
+#!/bin/sh
+# run_qemu.sh — Compile (if punk is installed) and boot punkOS 0.3 in QEMU + OVMF
+set -e
+DIR="$(cd "$(dirname "$0")" && pwd)"
+cd "$DIR"
+
+# Compile if punk compiler is in PATH or sibling directory
+if command -v punk >/dev/null 2>&1; then
+    mkdir -p EFI/BOOT
+    punk --target=uefi punkos.pnk EFI/BOOT/BOOTX64.EFI
+elif [ -x "../punk" ]; then
+    mkdir -p EFI/BOOT
+    ../punk --target=uefi punkos.pnk EFI/BOOT/BOOTX64.EFI
 fi
-echo "=== Booting punkOS 0.2 in QEMU + OVMF UEFI ==="
-qemu-system-x86_64 \
-  -bios /usr/share/qemu/OVMF.fd \
-  -m 256M \
-  -drive format=raw,file=fat:rw:. \
-  -device qemu-xhci \
-  -device usb-tablet \
-  -device usb-mouse \
-  -device usb-kbd \
-  -netdev user,id=n0 \
-  -device e1000,netdev=n0
+
+# Find OVMF firmware
+OVMF=""
+for p in /usr/share/qemu/OVMF.fd /usr/share/ovmf/OVMF.fd /usr/share/OVMF/OVMF_CODE.fd /usr/share/edk2/x64/OVMF.fd; do
+    if [ -f "$p" ]; then OVMF="$p"; break; fi
+done
+if [ -z "$OVMF" ]; then
+    echo "ERROR: OVMF UEFI firmware not found. Install 'ovmf' (sudo apt install ovmf qemu-system-x86)."
+    exit 1
+fi
+
+# Build bootable FAT32 .img if requested via --img, else boot live folder directly
+if [ "$1" = "--img" ]; then
+    python3 build_img.py punkOS.img EFI/BOOT/BOOTX64.EFI
+    DRIVE_ARG="format=raw,file=$DIR/punkOS.img"
+else
+    DRIVE_ARG="format=raw,file=fat:rw:$DIR"
+fi
+
+echo "Booting punkOS 0.3 in QEMU + OVMF ($DRIVE_ARG)..."
+echo "Shortcuts: F1-F7 switch apps | t switch theme | ESC power off"
+exec qemu-system-x86_64 \
+    -bios "$OVMF" \
+    -drive "$DRIVE_ARG" \
+    -netdev user,id=n0 \
+    -device e1000,netdev=n0 \
+    -usb -device usb-tablet \
+    -m 256M
