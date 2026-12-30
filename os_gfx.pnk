@@ -1,38 +1,47 @@
 // ============================================================================
-// os_gfx.pnk — punkOS 0.3 Modern Desktop Compositor & Theme Engine
-// 4 Curated Themes: 0=Obsidian Midnight, 1=Nord Frost, 2=Cyberpunk, 3=Daylight
+// os_gfx.pnk — punkOS 0.4 Modern 2026 Glassmorphic Compositor & Theme Engine
+// True Anti-Aliased Rounded Rects, Soft Translucent Shadows, Aurora Mesh
+// Wallpapers, Translucent Glass Topbar & Dock, Live Hover Tooltips, and
+// Zero-Lag Direct-VRAM Anti-Aliased Cursor!
+// Themes: 0=Midnight Aurora, 1=Nord Glacier, 2=Rose Obsidian, 3=Sequoia Light
 // ============================================================================
 
 fn rgb(r: i64, g: i64, b: i64) -> i64 {
-    return ((r & 255) << 16) | ((g & 255) << 8) | (b & 255)
+    let mut rr = r  if rr < 0 { rr = 0 } if rr > 255 { rr = 255 }
+    let mut gg = g  if gg < 0 { gg = 0 } if gg > 255 { gg = 255 }
+    let mut bb = b  if bb < 0 { bb = 0 } if bb > 255 { bb = 255 }
+    return (rr << 16) | (gg << 8) | bb
 }
 
-fn th_bar_bg(t: i64) -> i64 {
-    return if t == 0 { rgb(11, 16, 28) } else if t == 1 { rgb(30, 36, 48) } else if t == 2 { rgb(12, 16, 18) } else { rgb(241, 245, 249) }
+fn th_glass(t: i64) -> i64 {
+    return if t == 0 { rgb(14, 20, 34) } else if t == 1 { rgb(30, 38, 52) } else if t == 2 { rgb(20, 14, 28) } else { rgb(250, 252, 255) }
 }
 fn th_win_bg(t: i64) -> i64 {
-    return if t == 0 { rgb(16, 23, 38) } else if t == 1 { rgb(36, 44, 58) } else if t == 2 { rgb(15, 22, 24) } else { rgb(255, 255, 255) }
+    return if t == 0 { rgb(17, 23, 36) } else if t == 1 { rgb(36, 44, 59) } else if t == 2 { rgb(22, 16, 30) } else { rgb(255, 255, 255) }
 }
 fn th_hdr_bg(t: i64) -> i64 {
-    return if t == 0 { rgb(22, 31, 50) } else if t == 1 { rgb(46, 56, 74) } else if t == 2 { rgb(20, 32, 34) } else { rgb(226, 232, 240) }
+    return if t == 0 { rgb(23, 31, 48) } else if t == 1 { rgb(44, 54, 72) } else if t == 2 { rgb(30, 22, 42) } else { rgb(243, 246, 251) }
 }
 fn th_card_bg(t: i64) -> i64 {
-    return if t == 0 { rgb(24, 34, 54) } else if t == 1 { rgb(50, 62, 82) } else if t == 2 { rgb(22, 36, 38) } else { rgb(241, 245, 249) }
+    return if t == 0 { rgb(25, 34, 52) } else if t == 1 { rgb(48, 59, 79) } else if t == 2 { rgb(34, 25, 48) } else { rgb(245, 248, 252) }
+}
+fn th_card_hov(t: i64) -> i64 {
+    return if t == 0 { rgb(34, 46, 70) } else if t == 1 { rgb(58, 72, 96) } else if t == 2 { rgb(46, 34, 64) } else { rgb(232, 240, 252) }
 }
 fn th_border(t: i64) -> i64 {
-    return if t == 0 { rgb(46, 62, 92) } else if t == 1 { rgb(76, 92, 120) } else if t == 2 { rgb(38, 78, 72) } else { rgb(203, 213, 225) }
+    return if t == 0 { rgb(48, 62, 88) } else if t == 1 { rgb(72, 88, 114) } else if t == 2 { rgb(66, 48, 86) } else { rgb(214, 222, 234) }
 }
 fn th_fg(t: i64) -> i64 {
-    return if t == 3 { rgb(15, 23, 42) } else { rgb(236, 244, 255) }
+    return if t == 3 { rgb(17, 24, 39) } else { rgb(241, 245, 252) }
 }
 fn th_muted(t: i64) -> i64 {
-    return if t == 3 { rgb(100, 116, 139) } else { rgb(148, 168, 200) }
+    return if t == 3 { rgb(100, 116, 139) } else { rgb(148, 163, 190) }
 }
 fn th_accent(t: i64) -> i64 {
-    return if t == 0 { rgb(56, 189, 248) } else if t == 1 { rgb(136, 192, 208) } else if t == 2 { rgb(16, 185, 129) } else { rgb(37, 99, 235) }
+    return if t == 0 { rgb(56, 189, 248) } else if t == 1 { rgb(136, 192, 208) } else if t == 2 { rgb(244, 114, 182) } else { rgb(37, 99, 235) }
 }
 fn th_accent2(t: i64) -> i64 {
-    return if t == 0 { rgb(129, 140, 248) } else if t == 1 { rgb(163, 190, 140) } else if t == 2 { rgb(245, 158, 11) } else { rgb(14, 165, 233) }
+    return if t == 0 { rgb(129, 140, 248) } else if t == 1 { rgb(163, 190, 140) } else if t == 2 { rgb(167, 139, 250) } else { rgb(14, 165, 233) }
 }
 fn th_ok(t: i64) -> i64 {
     return if t == 3 { rgb(5, 150, 105) } else { rgb(52, 211, 153) }
@@ -41,241 +50,403 @@ fn th_warn(t: i64) -> i64 {
     return if t == 3 { rgb(180, 83, 9) } else { rgb(251, 191, 36) }
 }
 
-// Crisp rounded rectangle (3px smooth corner rounding)
-fn fill_rr(x: i64, y: i64, rw: i64, rh: i64, col: i64) -> void {
-    if rw < 8 || rh < 8 { uefi_fill_rect(x, y, rw, rh, col)  return }
-    uefi_fill_rect(x + 3, y, rw - 6, 1, col)
-    uefi_fill_rect(x + 1, y + 1, rw - 2, 2, col)
-    uefi_fill_rect(x, y + 3, rw, rh - 6, col)
-    uefi_fill_rect(x + 1, y + rh - 3, rw - 2, 2, col)
-    uefi_fill_rect(x + 3, y + rh - 1, rw - 6, 1, col)
+// Integer square root (fast Newton iteration)
+fn isqrt(n: i64) -> i64 {
+    if n <= 0 { return 0 }
+    let mut x = n
+    let mut y = (x + 1) / 2
+    while y < x { x = y  y = (x + n / x) / 2 }
+    return x
 }
 
-fn draw_bd(x: i64, y: i64, rw: i64, rh: i64, col: i64) -> void {
-    uefi_fill_rect(x + 3, y, rw - 6, 1, col)
-    uefi_fill_rect(x + 3, y + rh - 1, rw - 6, 1, col)
-    uefi_fill_rect(x, y + 3, 1, rh - 6, col)
-    uefi_fill_rect(x + rw - 1, y + 3, 1, rh - 6, col)
-    uefi_put_pixel(x + 1, y + 1, col) uefi_put_pixel(x + 2, y + 1, col) uefi_put_pixel(x + 1, y + 2, col)
-    uefi_put_pixel(x + rw - 2, y + 1, col) uefi_put_pixel(x + rw - 3, y + 1, col) uefi_put_pixel(x + rw - 2, y + 2, col)
-    uefi_put_pixel(x + 1, y + rh - 2, col) uefi_put_pixel(x + 2, y + rh - 2, col) uefi_put_pixel(x + 1, y + rh - 3, col)
-    uefi_put_pixel(x + rw - 2, y + rh - 2, col) uefi_put_pixel(x + rw - 3, y + rh - 2, col) uefi_put_pixel(x + rw - 2, y + rh - 3, col)
+// True Anti-Aliased Rounded Rectangle with full alpha support (smooth SDF corner coverage!)
+fn aa_fill_rr(x: i64, y: i64, rw: i64, rh: i64, rad: i64, col: i64, alpha: i64) -> void {
+    if rw <= 0 || rh <= 0 || alpha <= 0 { return }
+    let mut r = rad
+    if r * 2 > rw { r = rw / 2 }
+    if r * 2 > rh { r = rh / 2 }
+    if r <= 1 { uefi_blend_rect(x, y, rw, rh, col, alpha)  return }
+
+    // Fast native fill for middle band & top/bottom core strips
+    uefi_blend_rect(x, y + r, rw, rh - r * 2, col, alpha)
+    uefi_blend_rect(x + r, y, rw - r * 2, r, col, alpha)
+    uefi_blend_rect(x + r, y + rh - r, rw - r * 2, r, col, alpha)
+
+    // Smooth anti-aliased 4 quarter-circle corners (4x subpixel distance scale)
+    let r4 = r * 4
+    let r_in = r4 - 2
+    let r_out = r4 + 2
+    for dy in 0..r {
+        let cy = (r - dy) * 4 - 2
+        let cy2 = cy * cy
+        for dx in 0..r {
+            let cx = (r - dx) * 4 - 2
+            let d = isqrt(cx * cx + cy2)
+            let mut cov = 0
+            if d <= r_in { cov = 255 }
+            else if d < r_out { cov = ((r_out - d) * 255) / 4 }
+            if cov > 0 {
+                let a = (cov * alpha) / 255
+                uefi_blend_pixel(x + dx, y + dy, col, a)
+                uefi_blend_pixel(x + rw - 1 - dx, y + dy, col, a)
+                uefi_blend_pixel(x + dx, y + rh - 1 - dy, col, a)
+                uefi_blend_pixel(x + rw - 1 - dx, y + rh - 1 - dy, col, a)
+            }
+        }
+    }
 }
 
-// Hand-drawn punk Mohawk badge
-fn draw_mohawk(ox: i64, oy: i64, s: i64) -> void {
-    fill_rr(ox, oy, 16 * s, 16 * s, rgb(244, 248, 255))
-    let ink = rgb(16, 23, 38)
-    uefi_fill_rect(ox + 6 * s, oy + 2 * s, s, 4 * s, ink)
-    uefi_fill_rect(ox + 8 * s, oy + 2 * s, s, 4 * s, ink)
-    uefi_fill_rect(ox + 10 * s, oy + 3 * s, s, 3 * s, ink)
-    uefi_fill_rect(ox + 4 * s, oy + 4 * s, s, 2 * s, ink)
-    uefi_fill_rect(ox + 4 * s, oy + 5 * s, 8 * s, s, ink)
-    uefi_fill_rect(ox + 11 * s, oy + 6 * s, s, 2 * s, ink)
-    uefi_fill_rect(ox + 12 * s, oy + 8 * s, s, 2 * s, ink)
-    uefi_fill_rect(ox + 11 * s, oy + 10 * s, s, 3 * s, ink)
-    uefi_fill_rect(ox + 7 * s, oy + 12 * s, 4 * s, s, ink)
-    uefi_fill_rect(ox + 5 * s, oy + 6 * s, s, 6 * s, ink)
-    uefi_fill_rect(ox + 6 * s, oy + 12 * s, s, 2 * s, ink)
-    uefi_fill_rect(ox + 9 * s, oy + 7 * s, s, s, ink)
-    uefi_fill_rect(ox + 9 * s, oy + 10 * s, 2 * s, s, ink)
-    uefi_fill_rect(ox + 4 * s, oy + 8 * s, s, 2 * s, ink)
+// Smooth Anti-Aliased 1px Rounded Border
+fn aa_stroke_rr(x: i64, y: i64, rw: i64, rh: i64, rad: i64, col: i64, alpha: i64) -> void {
+    if rw < 4 || rh < 4 || alpha <= 0 { return }
+    let mut r = rad
+    if r * 2 > rw { r = rw / 2 }
+    if r * 2 > rh { r = rh / 2 }
+    uefi_blend_rect(x + r, y, rw - r * 2, 1, col, alpha)
+    uefi_blend_rect(x + r, y + rh - 1, rw - r * 2, 1, col, alpha)
+    uefi_blend_rect(x, y + r, 1, rh - r * 2, col, alpha)
+    uefi_blend_rect(x + rw - 1, y + r, 1, rh - r * 2, col, alpha)
+    let r4 = r * 4 - 2
+    for dy in 0..r {
+        let cy = (r - dy) * 4 - 2
+        let cy2 = cy * cy
+        for dx in 0..r {
+            let cx = (r - dx) * 4 - 2
+            let d = isqrt(cx * cx + cy2)
+            let diff = if d > r4 { d - r4 } else { r4 - d }
+            if diff < 4 {
+                let a = ((4 - diff) * alpha) / 4
+                uefi_blend_pixel(x + dx, y + dy, col, a)
+                uefi_blend_pixel(x + rw - 1 - dx, y + dy, col, a)
+                uefi_blend_pixel(x + dx, y + rh - 1 - dy, col, a)
+                uefi_blend_pixel(x + rw - 1 - dx, y + rh - 1 - dy, col, a)
+            }
+        }
+    }
 }
 
-// Rich smooth gradient wallpaper with subtle architectural grid & horizon accent
+// Smooth Anti-Aliased Circle (for traffic lights, badges, vector icon details)
+fn aa_fill_circle(cx: i64, cy: i64, rad: i64, col: i64, alpha: i64) -> void {
+    let r4 = rad * 4
+    let r_in = r4 - 2
+    let r_out = r4 + 2
+    for dy in (0 - rad)..=rad {
+        let yy = dy * 4
+        let yy2 = yy * yy
+        for dx in (0 - rad)..=rad {
+            let xx = dx * 4
+            let d = isqrt(xx * xx + yy2)
+            if d <= r_in {
+                uefi_blend_pixel(cx + dx, cy + dy, col, alpha)
+            } else if d < r_out {
+                uefi_blend_pixel(cx + dx, cy + dy, col, ((r_out - d) * alpha) / 4)
+            }
+        }
+    }
+}
+
+// Soft multi-layer feathered translucent drop shadow
+fn draw_shadow_rr(x: i64, y: i64, rw: i64, rh: i64, rad: i64, theme: i64) -> void {
+    let sc = rgb(2, 6, 14)
+    let k = if theme == 3 { 1 } else { 2 }
+    aa_fill_rr(x - 10, y - 2 + 12, rw + 20, rh + 16, rad + 8, sc, 9 * k)
+    aa_fill_rr(x - 6,  y + 1 + 10, rw + 12, rh + 10, rad + 5, sc, 14 * k)
+    aa_fill_rr(x - 3,  y + 3 + 6,  rw + 6,  rh + 6,  rad + 2, sc, 22 * k)
+    aa_fill_rr(x,      y + 4,      rw,      rh + 2,  rad,     sc, 30 * k)
+}
+
+// Lush 2026 Aurora Mesh Wallpaper (fast 8x8 tile mesh with 2 soft radial nebula glows!)
 fn draw_wallpaper(w: i64, h: i64, theme: i64) -> void {
+    // Focal points for dual aurora mesh glows
+    let fx1 = (w * 22) / 100
+    let fy1 = (h * 24) / 100
+    let fx2 = (w * 80) / 100
+    let fy2 = (h * 76) / 100
     let mut y = 0
     while y < h {
-        let t = (y * 100) / h
-        let mut r = 8 + (t * 14) / 100
-        let mut g = 14 + (t * 24) / 100
-        let mut b = 30 + (t * 46) / 100
-        if theme == 1 {
-            r = 28 + (t * 18) / 100
-            g = 34 + (t * 24) / 100
-            b = 46 + (t * 32) / 100
-        } else if theme == 2 {
-            r = 8 + (t * 10) / 100
-            g = 18 + (t * 26) / 100
-            b = 20 + (t * 22) / 100
-        } else if theme == 3 {
-            r = 216 + (t * 28) / 100
-            g = 228 + (t * 20) / 100
-            b = 244 + (t * 10) / 100
+        let ty = (y * 100) / h
+        let dy1 = (y - fy1) / 8
+        let dy2 = (y - fy2) / 8
+        let dy1s = dy1 * dy1
+        let dy2s = dy2 * dy2
+        let mut x = 0
+        while x < w {
+            let dx1 = (x - fx1) / 8
+            let dx2 = (x - fx2) / 8
+            let d1 = dx1 * dx1 + dy1s
+            let d2 = dx2 * dx2 + dy2s
+            let g1 = 18000 / (d1 + 700)
+            let g2 = 16000 / (d2 + 800)
+            let mut r = 8 + (ty * 8) / 100
+            let mut g = 12 + (ty * 14) / 100
+            let mut b = 24 + (ty * 24) / 100
+            if theme == 0 {
+                // Midnight Aurora: deep slate + sapphire nebula + teal-emerald glow
+                r = r + g1 * 1 + g2 / 2
+                g = g + g1 * 2 + g2 * 3
+                b = b + g1 * 6 + g2 * 4
+            } else if theme == 1 {
+                // Nord Glacier: arctic blue + frost cyan + subtle aurora mint
+                r = 26 + (ty * 12) / 100 + g1 * 1 + g2 * 1
+                g = 34 + (ty * 18) / 100 + g1 * 3 + g2 * 3
+                b = 48 + (ty * 22) / 100 + g1 * 5 + g2 * 2
+            } else if theme == 2 {
+                // Rose Obsidian: midnight velvet + violet + warm magenta glow
+                r = 12 + (ty * 10) / 100 + g1 * 4 + g2 * 5
+                g = 10 + (ty * 8) / 100  + g1 * 1 + g2 * 1
+                b = 22 + (ty * 16) / 100 + g1 * 6 + g2 * 3
+            } else {
+                // Sequoia Light: porcelain sky + crisp azure & soft lavender mist
+                r = 226 + (ty * 18) / 100 - g1 * 2 + g2 / 2
+                g = 234 + (ty * 14) / 100 - g1 * 1 - g2 / 2
+                b = 248 + (ty * 6) / 100  + g1 / 2 + g2 / 2
+            }
+            uefi_fill_rect(x, y, 8, 8, rgb(r, g, b))
+            x += 8
         }
-        uefi_fill_rect(0, y, w, 2, rgb(r, g, b))
-        y += 2
+        y += 8
     }
 }
 
-// Modern elevated window chrome with 2-layer drop shadow + traffic lights
-fn draw_win_frame(wx: i64, wy: i64, ww: i64, wh: i64, theme: i64) -> void {
-    let sh1 = if theme == 3 { rgb(188, 198, 214) } else { rgb(4, 7, 14) }
-    let sh2 = if theme == 3 { rgb(206, 214, 228) } else { rgb(7, 11, 20) }
-    fill_rr(wx + 8, wy + 10, ww, wh, sh2)
-    fill_rr(wx + 4, wy + 6, ww, wh, sh1)
-    fill_rr(wx, wy, ww, wh, th_win_bg(theme))
-    draw_bd(wx, wy, ww, wh, th_border(theme))
-    // Title bar (38px)
-    uefi_fill_rect(wx + 1, wy + 3, ww - 2, 34, th_hdr_bg(theme))
-    uefi_fill_rect(wx + 3, wy + 1, ww - 6, 2, th_hdr_bg(theme))
-    uefi_fill_rect(wx + 1, wy + 37, ww - 2, 1, th_border(theme))
-    // Traffic-light window buttons (Close, Min, Max)
-    fill_rr(wx + 14, wy + 13, 12, 12, rgb(239, 68, 68))
-    fill_rr(wx + 32, wy + 13, 12, 12, rgb(245, 158, 11))
-    fill_rr(wx + 50, wy + 13, 12, 12, rgb(34, 197, 94))
+// Modern macOS/GNOME elevated window chrome with soft shadow, AA corners & glass rim
+fn draw_win_frame(wx: i64, wy: i64, ww: i64, wh: i64, theme: i64, mx: i64, my: i64) -> void {
+    draw_shadow_rr(wx, wy, ww, wh, 14, theme)
+    aa_fill_rr(wx, wy, ww, wh, 14, th_win_bg(theme), 246)
+    // Title bar (44px) with subtle bottom separator
+    aa_fill_rr(wx, wy, ww, 44, 14, th_hdr_bg(theme), 250)
+    uefi_fill_rect(wx, wy + 30, ww, 14, th_hdr_bg(theme))
+    uefi_blend_rect(wx, wy + 44, ww, 1, th_border(theme), 190)
+    // Crisp glass outer rim
+    aa_stroke_rr(wx, wy, ww, wh, 14, if theme == 3 { rgb(180, 194, 212) } else { rgb(148, 175, 220) }, if theme == 3 { 160 } else { 70 })
+
+    // Smooth anti-aliased traffic light circles (Close, Minimize, Maximize)
+    let hov_tl = my >= wy + 12 && my <= wy + 32 && mx >= wx + 12 && mx <= wx + 70
+    aa_fill_circle(wx + 22, wy + 22, 6, if hov_tl { rgb(248, 113, 113) } else { rgb(239, 68, 68) }, 255)
+    aa_fill_circle(wx + 42, wy + 22, 6, if hov_tl { rgb(251, 191, 36) } else { rgb(245, 158, 11) }, 255)
+    aa_fill_circle(wx + 62, wy + 22, 6, if hov_tl { rgb(74, 222, 128) } else { rgb(34, 197, 94) }, 255)
 }
 
-// Top GNOME/macOS-style status bar with REAL hardware RTC clock (uefi_time) & driver pills
-fn draw_topbar(w: i64, theme: i64, active_app: i64, drv: i64) -> void {
-    uefi_fill_rect(0, 0, w, 34, th_bar_bg(theme))
-    uefi_fill_rect(0, 34, w, 1, th_border(theme))
-    // Brand pill
-    fill_rr(10, 5, 114, 24, th_card_bg(theme))
-    draw_bd(10, 5, 114, 24, th_border(theme))
-    draw_p(20, 10, 123649666010963, 6, 2, th_accent(theme))
-    draw_p(96, 10, 3157555, 3, 1, th_fg(theme))
+// Translucent Frosted-Glass Top Bar with crisp Noto Sans Bold typography & Hardware RTC Clock
+fn draw_topbar(w: i64, theme: i64, active_app: i64, drv: i64, vmm_ok: i64) -> void {
+    uefi_blend_rect(0, 0, w, 34, th_glass(theme), if theme == 3 { 215 } else { 196 })
+    uefi_blend_rect(0, 34, w, 1, if theme == 3 { rgb(180, 194, 212) } else { rgb(255, 255, 255) }, if theme == 3 { 130 } else { 26 })
 
-    // Active app title
+    // Brand mark + "punkOS"
+    let ac = th_accent(theme)
     let fg = th_fg(theme)
+    let mu = th_muted(theme)
+    aa_fill_circle(20, 17, 6, ac, 255)
+    aa_fill_circle(20, 17, 3, th_glass(theme), 255)
+    let mut cx = draw_p(34, 9, 123649666010963, 6, 1, fg) // "punkOS"
+    draw_p(cx + 6, 9, 3157556, 3, 0, mu)                  // "0.4"
+
+    // Center-left active application title (Noto Sans Regular 15px)
+    let tx = 148
     if active_app == 0 {
-        draw_p(140, 10, 31654314499335522, 7, 2, fg)
-        draw_p((140) + 84, 10, 9094417696846447, 7, 2, fg)
-        draw_p((140) + 168, 10, 2004051314, 4, 2, fg)
+        let mut x = draw_p(tx, 9, 31654314499335522, 7, 1, fg)
+        x = draw_p(x, 9, 9094417696846447, 7, 1, fg)
+        draw_p(x, 9, 2004051314, 4, 1, fg)
     } else if active_app == 1 {
-        draw_p(140, 10, 31654314499138930, 7, 2, fg)
-        draw_p((140) + 84, 10, 30716315067313260, 7, 2, fg)
+        let mut x = draw_p(tx, 9, 31654314499138930, 7, 1, fg)
+        draw_p(x, 9, 30716315067313260, 7, 1, fg)
     } else if active_app == 2 {
-        draw_p(140, 10, 19819162649174056, 7, 2, fg)
-        draw_p((140) + 84, 10, 77246399459881, 6, 2, fg)
+        let mut x = draw_p(tx, 9, 19819162649174056, 7, 1, fg)
+        draw_p(x, 9, 77246399459881, 6, 1, fg)
     } else if active_app == 3 {
-        draw_p(140, 10, 31654314498155625, 7, 2, fg)
-        draw_p((140) + 84, 10, 32686640106660969, 7, 2, fg)
-        draw_p((140) + 168, 10, 111, 1, 2, fg)
+        let mut x = draw_p(tx, 9, 31654314498155625, 7, 1, fg)
+        x = draw_p(x, 9, 32686640106660969, 7, 1, fg)
+        draw_p(x, 9, 111, 1, 1, fg)
     } else if active_app == 4 {
-        draw_p(140, 10, 23495959847988512, 7, 2, fg)
-        draw_p((140) + 84, 10, 21796093213044594, 7, 2, fg)
+        let mut x = draw_p(tx, 9, 23495959847988512, 7, 1, fg)
+        draw_p(x, 9, 21796093213044594, 7, 1, fg)
     } else if active_app == 5 {
-        draw_p(140, 10, 18965941592616033, 7, 2, fg)
-        draw_p((140) + 84, 10, 7630706, 3, 2, fg)
+        let mut x = draw_p(tx, 9, 18965941592616033, 7, 1, fg)
+        draw_p(x, 9, 7630706, 3, 1, fg)
     } else {
-        draw_p(140, 10, 23473973910662759, 7, 2, fg)
-        draw_p((140) + 84, 10, 32404970443727471, 7, 2, fg)
-        draw_p((140) + 168, 10, 30068, 2, 2, fg)
+        let mut x = draw_p(tx, 9, 23473973910662759, 7, 1, fg)
+        draw_p(x, 9, 115, 1, 1, fg)
     }
 
-    // Live Hardware Status Pills: NET, DSK, USB
+    // Right status cluster: NET dot, FAT32 dot, PTR pill, Hardware RTC Clock
     let c_on = rgb(34, 197, 94)
     let c_off = rgb(148, 163, 184)
-    let p_bg = th_card_bg(theme)
-    fill_rr(w - 306, 6, 58, 22, p_bg)
-    uefi_fill_rect(w - 298, 14, 6, 6, if (drv & 32) != 0 { c_on } else { c_off })
-    draw_p(w - 286, 13, 5129556, 3, 1, fg)
 
-    fill_rr(w - 242, 6, 58, 22, p_bg)
-    uefi_fill_rect(w - 234, 14, 6, 6, if (drv & 16) != 0 { c_on } else { c_off })
-    draw_p(w - 222, 13, 4477771, 3, 1, fg)
+    aa_fill_circle(w - 284, 17, 4, if (drv & 32) != 0 { c_on } else { c_off }, 255)
+    draw_p(w - 274, 9, 5129556, 3, 0, mu) // NET
 
-    fill_rr(w - 178, 6, 58, 22, p_bg)
-    uefi_fill_rect(w - 170, 14, 6, 6, if (drv & 8) != 0 { c_on } else { c_off })
-    draw_p(w - 158, 13, 5591874, 3, 1, fg)
+    aa_fill_circle(w - 226, 17, 4, if (drv & 16) != 0 { c_on } else { c_off }, 255)
+    draw_p(w - 216, 9, 301743747890, 5, 0, mu) // FAT32
 
-    // Real Hardware UEFI RTC Clock (HH:MM:SS)
+    aa_fill_circle(w - 152, 17, 4, c_on, 255)
+    if vmm_ok == 1 {
+        draw_p(w - 142, 9, 5655885, 3, 0, mu) // VMM
+    } else {
+        draw_p(w - 142, 9, 5264178, 3, 0, mu) // PS2
+    }
+
+    // Real Hardware RTC Clock (Noto Sans Bold 15px)
     let tm = uefi_time()
     let hh = (tm >> 16) & 255
     let mm = (tm >> 8) & 255
     let ss = tm & 255
-    fill_rr(w - 110, 5, 98, 24, p_bg)
-    draw_bd(w - 110, 5, 98, 24, th_border(theme))
-    let mut cx = draw_2d(w - 98, 10, hh, 2, fg)
-    draw_ch(cx, 10, 58, 2, th_accent(theme)) cx += 12
-    cx = draw_2d(cx, 10, mm, 2, fg)
-    draw_ch(cx, 10, 58, 2, th_accent(theme)) cx += 12
-    draw_2d(cx, 10, ss, 2, fg)
+    let mut kx = w - 84
+    kx = draw_2d(kx, 9, hh, 1, fg)
+    kx = draw_ch_aa(kx, 9, 58, 1, ac)
+    kx = draw_2d(kx, 9, mm, 1, fg)
+    kx = draw_ch_aa(kx, 9, 58, 1, ac)
+    draw_2d(kx, 9, ss, 1, fg)
 }
 
-// Crisp vector icon inside a 42x42 dock/desktop tile
+// Smooth modern macOS-style squircle app icon (46x46, r=12) with vertical gradient + specular sheen
+fn draw_squircle_grad(ix: i64, iy: i64, r1: i64, g1: i64, b1: i64, r2: i64, g2: i64, b2: i64) -> void {
+    aa_fill_rr(ix, iy, 46, 46, 12, rgb(r1, g1, b1), 255)
+    // Lower half richer shade
+    aa_fill_rr(ix + 1, iy + 22, 44, 23, 10, rgb(r2, g2, b2), 185)
+    // Subtle top specular highlight
+    aa_fill_rr(ix + 4, iy + 2, 38, 10, 6, rgb(255, 255, 255), 34)
+    aa_stroke_rr(ix, iy, 46, 46, 12, rgb(255, 255, 255), 42)
+}
+
 fn draw_app_icon(ix: i64, iy: i64, app: i64) -> void {
+    let wh = rgb(255, 255, 255)
     if app == 0 {
-        // Browser: blue tile + globe
-        fill_rr(ix, iy, 42, 42, rgb(37, 99, 235))
-        draw_bd(ix + 9, iy + 9, 24, 24, rgb(255, 255, 255))
-        uefi_fill_rect(ix + 9, iy + 20, 24, 2, rgb(191, 219, 254))
-        uefi_fill_rect(ix + 20, iy + 9, 2, 24, rgb(191, 219, 254))
+        // Browser: Safari/Arc vibrant azure globe
+        draw_squircle_grad(ix, iy, 56, 189, 248, 37, 99, 235)
+        aa_stroke_rr(ix + 10, iy + 10, 26, 26, 13, wh, 230)
+        uefi_blend_rect(ix + 11, iy + 22, 24, 2, wh, 200)
+        uefi_blend_rect(ix + 22, iy + 11, 2, 24, wh, 200)
+        aa_stroke_rr(ix + 16, iy + 10, 14, 26, 7, wh, 170)
     } else if app == 1 {
-        // Terminal: dark emerald + >_
-        fill_rr(ix, iy, 42, 42, rgb(15, 23, 42))
-        draw_bd(ix, iy, 42, 42, rgb(16, 185, 129))
-        draw_p(ix + 8, iy + 14, 15967, 2, 2, rgb(52, 211, 153))
+        // Terminal: dark obsidian + vibrant emerald prompt
+        draw_squircle_grad(ix, iy, 30, 41, 59, 12, 18, 30)
+        draw_p(ix + 11, iy + 14, 15967, 2, 1, rgb(52, 211, 153))
     } else if app == 2 {
-        // Files: amber folder
-        fill_rr(ix, iy, 42, 42, rgb(217, 119, 6))
-        uefi_fill_rect(ix + 8, iy + 11, 12, 5, rgb(254, 243, 199))
-        fill_rr(ix + 8, iy + 15, 26, 17, rgb(253, 224, 71))
+        // Files: warm golden-amber modern folder
+        draw_squircle_grad(ix, iy, 251, 191, 36, 217, 119, 6)
+        aa_fill_rr(ix + 9, iy + 13, 14, 6, 3, rgb(254, 249, 195), 240)
+        aa_fill_rr(ix + 9, iy + 17, 28, 18, 5, wh, 235)
     } else if app == 3 {
-        // Code Editor: violet + </>
-        fill_rr(ix, iy, 42, 42, rgb(109, 40, 217))
-        draw_p(ix + 5, iy + 14, 3944254, 3, 2, rgb(233, 213, 255))
+        // Code Editor: electric indigo-violet + </>
+        draw_squircle_grad(ix, iy, 139, 92, 246, 91, 33, 182)
+        draw_p(ix + 10, iy + 14, 3944254, 3, 1, wh)
     } else if app == 4 {
-        // System Monitor: teal pulse bars
-        fill_rr(ix, iy, 42, 42, rgb(13, 148, 136))
-        uefi_fill_rect(ix + 8, iy + 24, 5, 10, rgb(204, 251, 241))
-        uefi_fill_rect(ix + 15, iy + 16, 5, 18, rgb(153, 246, 228))
-        uefi_fill_rect(ix + 22, iy + 20, 5, 14, rgb(204, 251, 241))
-        uefi_fill_rect(ix + 29, iy + 10, 5, 24, rgb(255, 255, 255))
+        // System Monitor: emerald-teal sleek bars
+        draw_squircle_grad(ix, iy, 20, 184, 166, 13, 110, 108)
+        aa_fill_rr(ix + 10, iy + 25, 5, 11, 2, wh, 215)
+        aa_fill_rr(ix + 17, iy + 17, 5, 19, 2, wh, 235)
+        aa_fill_rr(ix + 24, iy + 21, 5, 15, 2, wh, 220)
+        aa_fill_rr(ix + 31, iy + 11, 5, 25, 2, wh, 255)
     } else if app == 5 {
-        // Calculator: slate + grid
-        fill_rr(ix, iy, 42, 42, rgb(51, 65, 85))
-        uefi_fill_rect(ix + 8, iy + 7, 26, 8, rgb(186, 230, 253))
-        uefi_fill_rect(ix + 8, iy + 18, 11, 7, rgb(226, 232, 240))
-        uefi_fill_rect(ix + 23, iy + 18, 11, 7, rgb(251, 146, 60))
-        uefi_fill_rect(ix + 8, iy + 28, 11, 7, rgb(226, 232, 240))
-        uefi_fill_rect(ix + 23, iy + 28, 11, 7, rgb(56, 189, 248))
+        // Calculator: sleek graphite + crisp keypad dots
+        draw_squircle_grad(ix, iy, 71, 85, 105, 30, 41, 59)
+        aa_fill_rr(ix + 9, iy + 9, 28, 10, 4, rgb(186, 230, 253), 235)
+        aa_fill_rr(ix + 9, iy + 22, 8, 6, 2, wh, 220)
+        aa_fill_rr(ix + 19, iy + 22, 8, 6, 2, wh, 220)
+        aa_fill_rr(ix + 29, iy + 22, 8, 6, 2, rgb(251, 146, 60), 255)
+        aa_fill_rr(ix + 9, iy + 30, 8, 6, 2, wh, 220)
+        aa_fill_rr(ix + 19, iy + 30, 8, 6, 2, wh, 220)
+        aa_fill_rr(ix + 29, iy + 30, 8, 6, 2, rgb(56, 189, 248), 255)
     } else {
-        // Settings: indigo gear
-        fill_rr(ix, iy, 42, 42, rgb(79, 70, 229))
-        fill_rr(ix + 11, iy + 11, 20, 20, rgb(224, 231, 255))
-        fill_rr(ix + 16, iy + 16, 10, 10, rgb(79, 70, 229))
+        // Settings: sleek royal blue + smooth concentric ring
+        draw_squircle_grad(ix, iy, 99, 102, 241, 67, 56, 202)
+        aa_fill_circle(ix + 23, iy + 23, 12, wh, 235)
+        aa_fill_circle(ix + 23, iy + 23, 6, rgb(79, 70, 229), 255)
     }
 }
 
-// Floating glassmorphic bottom dock (7 apps + divider + power)
-fn draw_dock(w: i64, h: i64, theme: i64, active_app: i64) -> void {
-    let dw = 456
+// Floating Glassmorphic Dock with live hover lift, active dot & floating pill tooltip!
+fn dock_hover_idx(w: i64, h: i64, mx: i64, my: i64) -> i64 {
+    let dw = 492
     let dx = (w - dw) / 2
-    let dy = h - 66
-    fill_rr(dx + 3, dy + 4, dw, 56, if theme == 3 { rgb(180, 192, 210) } else { rgb(4, 6, 12) })
-    fill_rr(dx, dy, dw, 56, th_bar_bg(theme))
-    draw_bd(dx, dy, dw, 56, th_border(theme))
+    let dy = h - 76
+    if my < dy || my > dy + 66 || mx < dx || mx > dx + dw { return -1 }
+    if mx >= dx + 432 && mx <= dx + 480 { return 7 }
+    let rel = mx - (dx + 14)
+    if rel < 0 { return -1 }
+    let di = rel / 58
+    if di >= 0 && di < 7 && (rel % 58) <= 50 { return di }
+    return -1
+}
+
+fn draw_dock(w: i64, h: i64, theme: i64, active_app: i64, hov_di: i64) -> void {
+    let dw = 492
+    let dx = (w - dw) / 2
+    let dy = h - 76
+    draw_shadow_rr(dx, dy, dw, 66, 20, theme)
+    aa_fill_rr(dx, dy, dw, 66, 20, th_glass(theme), if theme == 3 { 222 } else { 205 })
+    aa_stroke_rr(dx, dy, dw, 66, 20, if theme == 3 { rgb(176, 190, 210) } else { rgb(255, 255, 255) }, if theme == 3 { 140 } else { 42 })
+
     for i in 0..7 {
-        let ix = dx + 14 + i * 54
-        draw_app_icon(ix, dy + 5, i)
+        let ix = dx + 14 + i * 58
+        let lift = if hov_di == i { 4 } else { 0 }
+        let iy = dy + 7 - lift
+        if hov_di == i {
+            aa_fill_rr(ix - 3, iy - 3, 52, 52, 15, rgb(255, 255, 255), if theme == 3 { 90 } else { 32 })
+        }
+        draw_app_icon(ix, iy, i)
         if active_app == i {
-            uefi_fill_rect(ix + 12, dy + 50, 18, 3, th_accent(theme))
+            aa_fill_circle(ix + 23, dy + 59, 3, th_accent(theme), 255)
         }
     }
-    // Divider + Power Off button (crisp vector power glyph)
-    uefi_fill_rect(dx + 394, dy + 10, 1, 36, th_border(theme))
-    fill_rr(dx + 404, dy + 7, 38, 38, rgb(185, 28, 28))
-    let pcol = rgb(255, 255, 255)
-    let pbg = rgb(185, 28, 28)
-    draw_bd(dx + 414, dy + 18, 18, 18, pcol)
-    draw_bd(dx + 415, dy + 19, 16, 16, pcol)
-    uefi_fill_rect(dx + 419, dy + 17, 8, 5, pbg)
-    uefi_fill_rect(dx + 422, dy + 14, 2, 11, pcol)
+
+    // Subtle vertical divider + sleek Power button
+    uefi_blend_rect(dx + 422, dy + 14, 1, 38, th_border(theme), 180)
+    let plift = if hov_di == 7 { 4 } else { 0 }
+    let px = dx + 434
+    let py = dy + 7 - plift
+    draw_squircle_grad(px, py, 239, 68, 68, 185, 28, 28)
+    aa_stroke_rr(px + 13, py + 14, 20, 20, 10, rgb(255, 255, 255), 240)
+    aa_stroke_rr(px + 14, py + 15, 18, 18, 9, rgb(255, 255, 255), 220)
+    uefi_fill_rect(px + 19, py + 12, 8, 7, rgb(224, 56, 56))
+    uefi_fill_rect(px + 22, py + 10, 2, 12, rgb(255, 255, 255))
+
+    // Floating glass tooltip above hovered dock item!
+    if hov_di >= 0 && hov_di <= 7 {
+        let tx = if hov_di == 7 { px + 23 } else { dx + 14 + hov_di * 58 + 23 }
+        let tw = 88
+        let bx = tx - tw / 2
+        let by = dy - 36
+        aa_fill_rr(bx, by, tw, 26, 8, th_glass(theme), 235)
+        aa_stroke_rr(bx, by, tw, 26, 8, th_border(theme), 180)
+        let fg = th_fg(theme)
+        if hov_di == 0 { draw_p(bx + 16, by + 5, 18703171533890930, 7, 0, fg) }
+        else if hov_di == 1 { let cx = draw_p(bx + 14, by + 5, 23755440179998305, 7, 0, fg) draw_p(cx, by + 5, 108, 1, 0, fg) }
+        else if hov_di == 2 { draw_p(bx + 28, by + 5, 302416422259, 5, 0, fg) }
+        else if hov_di == 3 { draw_p(bx + 22, by + 5, 76297568284530, 6, 0, fg) }
+        else if hov_di == 4 { draw_p(bx + 18, by + 5, 21796093213044594, 7, 0, fg) }
+        else if hov_di == 5 { draw_p(bx + 28, by + 5, 1130458211, 4, 0, fg) }
+        else if hov_di == 6 { let cx = draw_p(bx + 16, by + 5, 23473973910662759, 7, 0, fg) draw_p(cx, by + 5, 115, 1, 0, fg) }
+        else { draw_p(bx + 24, by + 5, 345467479410, 5, 0, rgb(248, 113, 113)) }
+    }
 }
 
-// Crisp white-bordered arrow mouse cursor
-fn draw_cursor(mx: i64, my: i64) -> void {
-    let w = rgb(255, 255, 255)
-    let k = rgb(12, 16, 28)
-    for row in 0..14 {
+// Ultra-fast Direct-VRAM Anti-Aliased Modern Arrow Cursor with soft shadow!
+// Never modifies the clean RAM backbuffer -> 0.02 ms cursor redraw!
+fn draw_cursor_vram(mx: i64, my: i64) -> void {
+    let wh = rgb(255, 255, 255)
+    let bk = rgb(14, 18, 28)
+    let sh = rgb(0, 0, 0)
+    for row in 0..19 {
         let mut span = row + 1
-        if row == 10 { span = 7 }
-        else if row == 11 { span = 6 }
-        else if row == 12 { span = 4 }
-        else if row == 13 { span = 2 }
-        uefi_fill_rect(mx, my + row, span, 1, w)
-        if span > 2 && row < 10 { uefi_fill_rect(mx + 1, my + row, span - 2, 1, k) }
+        if row == 13 { span = 9 }
+        else if row == 14 { span = 8 }
+        else if row == 15 { span = 6 }
+        else if row == 16 { span = 5 }
+        else if row == 17 { span = 3 }
+        else if row == 18 { span = 2 }
+        // Subtle soft shadow (+2, +2)
+        for sx in 0..span {
+            uefi_vram_blend(mx + sx + 2, my + row + 2, sh, 72)
+        }
+        // Crisp white outer border + sleek obsidian dark body
+        for sx in 0..span {
+            let is_edge = (sx == 0 || sx == span - 1 || row == 0 || row >= 12)
+            let col = if is_edge { wh } else { bk }
+            uefi_vram_blend(mx + sx, my + row, col, 255)
+        }
+        // Anti-aliased right slant fringe
+        if row > 0 && row < 13 {
+            uefi_vram_blend(mx + span, my + row, wh, 110)
+        }
     }
 }

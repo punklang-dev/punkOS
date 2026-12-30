@@ -9,17 +9,7 @@
 //   [2304..4351]: RX Ethernet frame buffer (2 KB)
 // ============================================================================
 
-const NET_MAC_OFF  = 0
-const NET_GW_OFF   = 8
-const NET_STAT_OFF = 16
-const NET_DNS_MAC  = 32
-const NET_TX_OFF   = 256
-const NET_RX_OFF   = 2304
-
 // Guest IP 10.0.2.15 (0x0A00020F), Gateway 10.0.2.2 (0x0A000202), DNS 10.0.2.3 (0x0A000203)
-const MY_IP   = 167772687
-const GW_IP   = 167772674
-const DNS_IP  = 167772675
 
 fn net_w16be(off: i64, v: i64) -> void {
     uefi_mem_w8(off, (v >> 8) & 255)
@@ -43,15 +33,15 @@ fn net_r32be(off: i64) -> i64 {
 }
 
 fn net_inc_stat(slot: i64) -> void {
-    let lo = uefi_mem_r8(NET_STAT_OFF + slot)
-    let hi = uefi_mem_r8(NET_STAT_OFF + slot + 1)
+    let lo = uefi_mem_r8(16 + slot)
+    let hi = uefi_mem_r8(16 + slot + 1)
     let nv = (hi << 8) + lo + 1
-    uefi_mem_w8(NET_STAT_OFF + slot, nv & 255)
-    uefi_mem_w8(NET_STAT_OFF + slot + 1, (nv >> 8) & 255)
+    uefi_mem_w8(16 + slot, nv & 255)
+    uefi_mem_w8(16 + slot + 1, (nv >> 8) & 255)
 }
 
 fn net_get_stat(slot: i64) -> i64 {
-    return (uefi_mem_r8(NET_STAT_OFF + slot + 1) << 8) | uefi_mem_r8(NET_STAT_OFF + slot)
+    return (uefi_mem_r8(16 + slot + 1) << 8) | uefi_mem_r8(16 + slot)
 }
 
 // RFC 1071 ones-complement checksum over kernel RAM [off..off+len)
@@ -74,14 +64,14 @@ fn net_cksum(off: i64, len: i64, init: i64) -> i64 {
 fn net_write_eth(dst_mac_off: i64, bcast: i64, etype: i64) -> void {
     for i in 0..6 {
         let b = if bcast == 1 { 255 } else { uefi_mem_r8(dst_mac_off + i) }
-        uefi_mem_w8(NET_TX_OFF + i, b)
-        uefi_mem_w8(NET_TX_OFF + 6 + i, uefi_mem_r8(NET_MAC_OFF + i))
+        uefi_mem_w8(256 + i, b)
+        uefi_mem_w8(256 + 6 + i, uefi_mem_r8(0 + i))
     }
-    net_w16be(NET_TX_OFF + 12, etype)
+    net_w16be(256 + 12, etype)
 }
 
 fn net_write_ipv4(dst_ip: i64, proto: i64, payload_len: i64, ident: i64) -> void {
-    let ip_off = NET_TX_OFF + 14
+    let ip_off = 256 + 14
     let tot = 20 + payload_len
     uefi_mem_w8(ip_off + 0, 69)  // Version=4, IHL=5
     uefi_mem_w8(ip_off + 1, 0)
@@ -91,7 +81,7 @@ fn net_write_ipv4(dst_ip: i64, proto: i64, payload_len: i64, ident: i64) -> void
     uefi_mem_w8(ip_off + 8, 64)  // TTL=64
     uefi_mem_w8(ip_off + 9, proto)
     net_w16be(ip_off + 10, 0)
-    net_w32be(ip_off + 12, MY_IP)
+    net_w32be(ip_off + 12, 167772687)
     net_w32be(ip_off + 16, dst_ip)
     let ck = net_cksum(ip_off, 20, 0)
     net_w16be(ip_off + 10, ck)
@@ -100,41 +90,41 @@ fn net_write_ipv4(dst_ip: i64, proto: i64, payload_len: i64, ident: i64) -> void
 fn net_send(frame_len: i64) -> i64 {
     let mut fl = frame_len
     while fl < 60 {
-        uefi_mem_w8(NET_TX_OFF + fl, 0)
+        uefi_mem_w8(256 + fl, 0)
         fl += 1
     }
-    let rc = uefi_net_tx(NET_TX_OFF, fl)
+    let rc = uefi_net_tx(256, fl)
     if rc == 0 { net_inc_stat(1) }
     return rc
 }
 
 // Resolve any LAN IPv4 address via real ARP Request/Reply over EFI_SNP!
 fn net_arp_resolve(target_ip: i64, dst_mac_off: i64) -> i64 {
-    if uefi_net_mac(NET_MAC_OFF) == 0 { return 0 }
+    if uefi_net_mac(0) == 0 { return 0 }
     net_write_eth(0, 1, 2054) // 0x0806 ARP broadcast
-    let a = NET_TX_OFF + 14
+    let a = 256 + 14
     net_w16be(a + 0, 1)       // HTYPE Ethernet
     net_w16be(a + 2, 2048)    // PTYPE IPv4
     uefi_mem_w8(a + 4, 6)     // HLEN
     uefi_mem_w8(a + 5, 4)     // PLEN
     net_w16be(a + 6, 1)       // OPER Request
     for i in 0..6 {
-        uefi_mem_w8(a + 8 + i, uefi_mem_r8(NET_MAC_OFF + i))
+        uefi_mem_w8(a + 8 + i, uefi_mem_r8(0 + i))
         uefi_mem_w8(a + 18 + i, 0)
     }
-    net_w32be(a + 14, MY_IP)
+    net_w32be(a + 14, 167772687)
     net_w32be(a + 24, target_ip)
 
     for attempt in 0..3 {
         net_send(42)
         for poll in 0..120 {
-            let rxn = uefi_net_rx(NET_RX_OFF, 1600)
+            let rxn = uefi_net_rx(2304, 1600)
             if rxn >= 42 {
                 net_inc_stat(3)
-                if net_r16be(NET_RX_OFF + 12) == 2054 && net_r16be(NET_RX_OFF + 20) == 2 {
-                    if net_r32be(NET_RX_OFF + 28) == target_ip {
+                if net_r16be(2304 + 12) == 2054 && net_r16be(2304 + 20) == 2 {
+                    if net_r32be(2304 + 28) == target_ip {
                         for k in 0..6 {
-                            uefi_mem_w8(dst_mac_off + k, uefi_mem_r8(NET_RX_OFF + 22 + k))
+                            uefi_mem_w8(dst_mac_off + k, uefi_mem_r8(2304 + 22 + k))
                         }
                         return 1
                     }
@@ -147,18 +137,18 @@ fn net_arp_resolve(target_ip: i64, dst_mac_off: i64) -> i64 {
 }
 
 fn net_arp_resolve_gw() -> i64 {
-    if uefi_mem_r8(NET_STAT_OFF) == 1 { return 1 }
-    let ok = net_arp_resolve(GW_IP, NET_GW_OFF)
-    if ok == 1 { uefi_mem_w8(NET_STAT_OFF, 1) }
+    if uefi_mem_r8(16) == 1 { return 1 }
+    let ok = net_arp_resolve(167772674, 8)
+    if ok == 1 { uefi_mem_w8(16, 1) }
     return ok
 }
 
 // Real ICMP Echo Request/Reply (ping 10.0.2.2) -> returns RTT ms or -1
 fn net_icmp_ping() -> i64 {
     if net_arp_resolve_gw() == 0 { return -1 }
-    net_write_eth(NET_GW_OFF, 0, 2048) // IPv4
-    net_write_ipv4(GW_IP, 1, 16, 4660) // proto=1 (ICMP), 16B payload
-    let ic = NET_TX_OFF + 34
+    net_write_eth(8, 0, 2048) // IPv4
+    net_write_ipv4(167772674, 1, 16, 4660) // proto=1 (ICMP), 16B payload
+    let ic = 256 + 34
     uefi_mem_w8(ic + 0, 8)    // Echo Request
     uefi_mem_w8(ic + 1, 0)
     net_w16be(ic + 2, 0)
@@ -169,15 +159,15 @@ fn net_icmp_ping() -> i64 {
     net_send(50)
 
     for poll in 0..200 {
-        let rxn = uefi_net_rx(NET_RX_OFF, 1600)
+        let rxn = uefi_net_rx(2304, 1600)
         if rxn >= 42 {
             net_inc_stat(3)
-            if net_r16be(NET_RX_OFF + 12) == 2048 && uefi_mem_r8(NET_RX_OFF + 23) == 1 {
-                let ihl = (uefi_mem_r8(NET_RX_OFF + 14) & 15) * 4
-                let r_ic = NET_RX_OFF + 14 + ihl
+            if net_r16be(2304 + 12) == 2048 && uefi_mem_r8(2304 + 23) == 1 {
+                let ihl = (uefi_mem_r8(2304 + 14) & 15) * 4
+                let r_ic = 2304 + 14 + ihl
                 if uefi_mem_r8(r_ic) == 0 && net_r16be(r_ic + 4) == 1337 {
                     let ms = if poll < 1 { 1 } else { poll * 3 }
-                    uefi_mem_w8(NET_STAT_OFF + 5, ms & 255)
+                    uefi_mem_w8(16 + 5, ms & 255)
                     return ms
                 }
             }
@@ -189,11 +179,11 @@ fn net_icmp_ping() -> i64 {
 
 // Real UDP + RFC 1035 DNS A-Record Resolver (queries 10.0.2.3:53) -> returns IPv4 u32 or 0
 fn net_dns_resolve(host_off: i64, host_len: i64) -> i64 {
-    if net_arp_resolve(DNS_IP, NET_DNS_MAC) == 0 {
+    if net_arp_resolve(167772675, 32) == 0 {
         if net_arp_resolve_gw() == 0 { return 0 }
-        for mi in 0..6 { uefi_mem_w8(NET_DNS_MAC + mi, uefi_mem_r8(NET_GW_OFF + mi)) }
+        for mi in 0..6 { uefi_mem_w8(32 + mi, uefi_mem_r8(8 + mi)) }
     }
-    let uoff = NET_TX_OFF + 34
+    let uoff = 256 + 34
     let doff = uoff + 8
     // DNS Header (12 bytes)
     net_w16be(doff + 0, 22136) // TXID 0x5678
@@ -230,24 +220,24 @@ fn net_dns_resolve(host_off: i64, host_len: i64) -> i64 {
     net_w16be(uoff + 4, ulen)
     net_w16be(uoff + 6, 0)
 
-    net_write_eth(NET_DNS_MAC, 0, 2048)
-    net_write_ipv4(DNS_IP, 17, ulen, 9001) // proto=17 (UDP)
+    net_write_eth(32, 0, 2048)
+    net_write_ipv4(167772675, 17, ulen, 9001) // proto=17 (UDP)
     net_send(14 + 20 + ulen)
 
     for poll in 0..300 {
-        let rxn = uefi_net_rx(NET_RX_OFF, 1600)
+        let rxn = uefi_net_rx(2304, 1600)
         if rxn >= 54 {
             net_inc_stat(3)
-            if net_r16be(NET_RX_OFF + 12) == 2048 && uefi_mem_r8(NET_RX_OFF + 23) == 17 {
-                let ihl = (uefi_mem_r8(NET_RX_OFF + 14) & 15) * 4
-                let ru = NET_RX_OFF + 14 + ihl
+            if net_r16be(2304 + 12) == 2048 && uefi_mem_r8(2304 + 23) == 17 {
+                let ihl = (uefi_mem_r8(2304 + 14) & 15) * 4
+                let ru = 2304 + 14 + ihl
                 if net_r16be(ru + 2) == 49152 && net_r16be(ru + 8) == 22136 {
                     let rd = ru + 8
                     let ancount = net_r16be(rd + 6)
                     if ancount > 0 {
                         // Skip QNAME + QTYPE + QCLASS
                         let mut p = rd + 12
-                        let endp = NET_RX_OFF + rxn
+                        let endp = 2304 + rxn
                         while p < endp && uefi_mem_r8(p) != 0 {
                             let lb = uefi_mem_r8(p)
                             if (lb & 192) == 192 { p += 2  break }
@@ -285,17 +275,17 @@ fn net_dns_resolve(host_off: i64, host_len: i64) -> i64 {
 
 // Compute TCP checksum (IPv4 pseudo-header + TCP segment)
 fn net_tcp_cksum(dst_ip: i64, tcp_off: i64, tcp_len: i64) -> i64 {
-    let mut ps = ((MY_IP >> 16) & 65535) + (MY_IP & 65535)
+    let mut ps = ((167772687 >> 16) & 65535) + (167772687 & 65535)
     ps += ((dst_ip >> 16) & 65535) + (dst_ip & 65535)
     ps += 6 + tcp_len
     return net_cksum(tcp_off, tcp_len, ps)
 }
 
 fn net_send_tcp(dst_ip: i64, sport: i64, dport: i64, seq: i64, ack: i64, flags: i64) -> void {
-    // Payload already written at NET_TX_OFF + 54; pass payload len via RAM scratch [24..25]
-    let plen = net_r16be(NET_STAT_OFF + 8)
+    // Payload already written at 256 + 54; pass payload len via RAM scratch [24..25]
+    let plen = net_r16be(16 + 8)
     let tlen = 20 + plen
-    let toff = NET_TX_OFF + 34
+    let toff = 256 + 34
     net_w16be(toff + 0, sport)
     net_w16be(toff + 2, dport)
     net_w32be(toff + 4, seq)
@@ -306,7 +296,7 @@ fn net_send_tcp(dst_ip: i64, sport: i64, dport: i64, seq: i64, ack: i64, flags: 
     net_w16be(toff + 16, 0)
     net_w16be(toff + 18, 0)
     net_w16be(toff + 16, net_tcp_cksum(dst_ip, toff, tlen))
-    net_write_eth(NET_GW_OFF, 0, 2048)
+    net_write_eth(8, 0, 2048)
     net_write_ipv4(dst_ip, 6, tlen, (seq & 65535) ^ 12345)
     net_send(14 + 20 + tlen)
 }
@@ -320,17 +310,17 @@ fn net_http_get(dst_ip: i64, dport: i64, host_off: i64, host_len: i64, dst_off: 
     let mut connected = 0
 
     // 1. Send SYN (flags = 2)
-    net_w16be(NET_STAT_OFF + 8, 0)
+    net_w16be(16 + 8, 0)
     net_send_tcp(dst_ip, sport, dport, seq, 0, 2)
     seq += 1
 
     for poll in 0..400 {
-        let rxn = uefi_net_rx(NET_RX_OFF, 1600)
+        let rxn = uefi_net_rx(2304, 1600)
         if rxn >= 54 {
             net_inc_stat(3)
-            if net_r16be(NET_RX_OFF + 12) == 2048 && uefi_mem_r8(NET_RX_OFF + 23) == 6 {
-                let ihl = (uefi_mem_r8(NET_RX_OFF + 14) & 15) * 4
-                let rt = NET_RX_OFF + 14 + ihl
+            if net_r16be(2304 + 12) == 2048 && uefi_mem_r8(2304 + 23) == 6 {
+                let ihl = (uefi_mem_r8(2304 + 14) & 15) * 4
+                let rt = 2304 + 14 + ihl
                 if net_r16be(rt + 2) == sport && (uefi_mem_r8(rt + 13) & 18) == 18 {
                     ack = net_r32be(rt + 4) + 1
                     connected = 1
@@ -343,11 +333,11 @@ fn net_http_get(dst_ip: i64, dport: i64, host_off: i64, host_len: i64, dst_off: 
     if connected == 0 { return -2 }
 
     // 2. Send ACK + HTTP/1.0 GET request
-    net_w16be(NET_STAT_OFF + 8, 0)
+    net_w16be(16 + 8, 0)
     net_send_tcp(dst_ip, sport, dport, seq, ack, 16)
 
-    // Build "GET / HTTP/1.0\r\nHost: <host>\r\nConnection: close\r\n\r\n" at NET_TX_OFF + 54
-    let mut p = NET_TX_OFF + 54
+    // Build "GET / HTTP/1.0\r\nHost: <host>\r\nConnection: close\r\n\r\n" at 256 + 54
+    let mut p = 256 + 54
     p = ram_p(p, 20060950965985352, 7)
     p = ram_p(p, 23736601409564208, 7)
     uefi_mem_w8(p, 13) uefi_mem_w8(p + 1, 10) p += 2
@@ -362,8 +352,8 @@ fn net_http_get(dst_ip: i64, dport: i64, host_off: i64, host_len: i64, dst_off: 
     p = ram_p(p, 7304037, 3)
     uefi_mem_w8(p, 13) uefi_mem_w8(p + 1, 10) uefi_mem_w8(p + 2, 13) uefi_mem_w8(p + 3, 10)
     p += 4
-    let req_len = p - (NET_TX_OFF + 54)
-    net_w16be(NET_STAT_OFF + 8, req_len)
+    let req_len = p - (256 + 54)
+    net_w16be(16 + 8, req_len)
     net_send_tcp(dst_ip, sport, dport, seq, ack, 24) // PSH|ACK
     seq += req_len
 
@@ -371,13 +361,13 @@ fn net_http_get(dst_ip: i64, dport: i64, host_off: i64, host_len: i64, dst_off: 
     let mut got = 0
     let mut idle = 0
     while idle < 250 && got < max_len {
-        let rxn = uefi_net_rx(NET_RX_OFF, 1600)
+        let rxn = uefi_net_rx(2304, 1600)
         if rxn >= 54 {
             net_inc_stat(3)
-            if net_r16be(NET_RX_OFF + 12) == 2048 && uefi_mem_r8(NET_RX_OFF + 23) == 6 {
-                let ip_tot = net_r16be(NET_RX_OFF + 16)
-                let ihl = (uefi_mem_r8(NET_RX_OFF + 14) & 15) * 4
-                let rt = NET_RX_OFF + 14 + ihl
+            if net_r16be(2304 + 12) == 2048 && uefi_mem_r8(2304 + 23) == 6 {
+                let ip_tot = net_r16be(2304 + 16)
+                let ihl = (uefi_mem_r8(2304 + 14) & 15) * 4
+                let rt = 2304 + 14 + ihl
                 if net_r16be(rt + 2) == sport {
                     let thl = ((uefi_mem_r8(rt + 12) >> 4) & 15) * 4
                     let dlen = ip_tot - ihl - thl
@@ -393,12 +383,12 @@ fn net_http_get(dst_ip: i64, dport: i64, host_off: i64, host_len: i64, dst_off: 
                         }
                         ack += dlen
                         idle = 0
-                        net_w16be(NET_STAT_OFF + 8, 0)
+                        net_w16be(16 + 8, 0)
                         net_send_tcp(dst_ip, sport, dport, seq, ack, 16) // ACK
                     }
                     if (rflags & 1) != 0 {
                         ack += 1
-                        net_w16be(NET_STAT_OFF + 8, 0)
+                        net_w16be(16 + 8, 0)
                         net_send_tcp(dst_ip, sport, dport, seq, ack, 17) // FIN|ACK
                         break
                     }

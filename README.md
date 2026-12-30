@@ -1,10 +1,10 @@
-# punkOS 0.3 — Bare-Metal UEFI Graphical Operating System
+# punkOS 0.4 — Bare-Metal UEFI Graphical Operating System
 
 **100% written in [`punk 0.7.0`](https://github.com/punklang-dev/punk)** — **0 C, 0 Linux kernel, 0 `libc`, 0 GRUB, 0 external runtime.**  
-Compiles directly from 5 `.pnk` modules into a single **~102 KB static x86-64 PE32+ UEFI binary** (`BOOTX64.EFI`) that boots in QEMU+OVMF or from a real USB stick on x86-64 UEFI PCs.
+Compiles directly from 5 `.pnk` modules into a single **~119 KB static x86-64 PE32+ UEFI binary** (`BOOTX64.EFI`) that boots in QEMU+OVMF or from a real USB stick on x86-64 UEFI PCs.
 
 <p align="center">
-  <img src="assets/punkos03_desktop.png" alt="punkOS 0.3 Desktop — Obsidian Midnight" width="760">
+  <img src="assets/punkos03_desktop.png" alt="punkOS 0.4 Desktop — Obsidian Midnight" width="760">
 </p>
 
 <details>
@@ -18,20 +18,20 @@ Compiles directly from 5 `.pnk` modules into a single **~102 KB static x86-64 PE
   <em>Real-time Hardware Telemetry: GOP resolution, 128 KB kernel RAM + backbuffer, live NIC MAC/TX/RX counters, and active UEFI driver pills.</em>
 </p>
 <p align="center">
-  <img src="assets/punkos03_daylight.png" alt="punkOS 0.3 Daylight Theme" width="760"><br>
+  <img src="assets/punkos03_daylight.png" alt="punkOS 0.4 Daylight Theme" width="760"><br>
   <em>Daylight theme (4 built-in themes: Obsidian Midnight, Nord Frost, Cyberpunk, Daylight).</em>
 </p>
 </details>
 
 ---
 
-## What's Real in punkOS 0.3
+## What's Real in punkOS 0.4
 
 | Subsystem | Implementation | Details |
 |---|---|---|
-| **Boot & Kernel** | Static x86-64 PE32+ (`BOOTX64.EFI`, ~102 KB) | Native `punk --target=uefi` codegen, zero bootloader/GRUB |
+| **Boot & Kernel** | Static x86-64 PE32+ (`BOOTX64.EFI`, ~119 KB) | Native `punk --target=uefi` codegen, zero bootloader/GRUB |
 | **Display Compositor** | UEFI GOP 32-bit TrueColor + RAM backbuffer | Auto native resolution (`1280×800`, `1920×1080`, …), zero-flicker blit, rounded windows + drop shadows, draggable titlebars |
-| **Typography** | `os_font.pnk` (5×7 mixed-case ASCII 32–126) | 100% native bitmap font, crisp scaling (`1×`, `2×`, `3×`), zero FreeType |
+| **Typography** | `os_font.pnk` (Anti-Aliased Noto Sans + DejaVu Sans Mono (PUNKFONT.DAT, 24 KB)) | 100% native bitmap font, crisp scaling (`1×`, `2×`, `3×`), zero FreeType |
 | **Storage (FAT32)** | Real `EFI_SIMPLE_FILE_SYSTEM` | Directory listing (`ls` / Files Explorer), file read (`cat` / `punkEdit`), and **real persistent write to FAT32** (`Save to Disk`) |
 | **Networking (TCP/IP)** | Real `EFI_SIMPLE_NETWORK` (`os_net.pnk`) | Raw Ethernet II frames, ARP resolution, IPv4 checksums, ICMP Echo (`ping`), UDP + DNS A-record resolver, TCP 3-way handshake, and live `HTTP/1.0 GET` (`fetch`) |
 | **Hardware Clock** | Real `EFI_RUNTIME_SERVICES->GetTime` | Live `HH:MM:SS` hardware RTC clock in the top bar |
@@ -93,7 +93,7 @@ Reboot your PC, enter the UEFI Boot Menu (`F12`/`F11`/`F8`/`ESC`), disable Secur
 
 ## Honest Scope & Roadmap
 
-`punkOS 0.3` is an **ultra-minimal, single-address-space bare-metal UEFI operating system** (~102 KB) with real graphics, FAT32 storage, and raw TCP/IP networking — it is **not** a POSIX/Debian drop-in replacement (it does not yet implement preemptive multi-process virtual memory, ELF userland loading, TLS/HTTPS, or PCIe Wi-Fi/NVMe drivers outside UEFI protocols).
+`punkOS 0.4` is an **ultra-minimal, single-address-space bare-metal UEFI operating system** (~119 KB) with real graphics, FAT32 storage, and raw TCP/IP networking — it is **not** a POSIX/Debian drop-in replacement (it does not yet implement preemptive multi-process virtual memory, ELF userland loading, TLS/HTTPS, or PCIe Wi-Fi/NVMe drivers outside UEFI protocols).
 
 **Next milestones (`0.4+`):**
 - Native xHCI / NVMe / VirtIO-net drivers beyond UEFI Boot Services

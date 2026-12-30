@@ -31,9 +31,9 @@ else
     DRIVE_ARG="format=raw,file=fat:rw:$DIR"
 fi
 
-echo "Booting punkOS 0.3 in QEMU + OVMF ($DRIVE_ARG)..."
-echo "Mouse: Click inside QEMU window to control cursor (Ctrl+Alt+G to release)"
-echo "Shortcuts: F1-F7 switch apps | t switch theme | ESC power off"
+echo "Booting punkOS 0.4 in QEMU + OVMF ($DRIVE_ARG)..."
+echo "Mouse: Seamless 1:1 VMMouse active (zero cursor grab!)"
+echo "Shortcuts: F1-F7 switch apps | t switch theme | Green button maximize | ESC power off"
 exec qemu-system-x86_64 \
     -bios "$OVMF" \
     -drive "$DRIVE_ARG" \

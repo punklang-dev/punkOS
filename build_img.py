@@ -188,5 +188,6 @@ if __name__ == "__main__":
     extras = [
         ("WELCOME.TXT", "WELCOME.TXT"),
         ("DEMO.PNK", "DEMO.PNK"),
+        ("PUNKFONT.DAT", "PUNKFONT.DAT"),
     ]
     build_image(out, efi, extras)

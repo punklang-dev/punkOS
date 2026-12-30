@@ -1,195 +1,130 @@
 // ============================================================================
-// os_font.pnk — punkOS 0.3 Crisp 5x7 Full ASCII Font & Text Rendering Engine
-// Covers ASCII 32..126 (mixed case, digits, full punctuation) in 35-bit packed rows.
+// os_font.pnk — punkOS 0.4 Native Anti-Aliased Proportional Font Engine
+// Renders 4 embedded Noto Sans / DejaVu Sans Mono 4-bit alpha fonts from PUNKFONT.DAT
+// loaded into kernel RAM at FONT_RAM (131072):
+//   font 0 = Noto Sans Regular 15px (UI body, buttons, tabs)
+//   font 1 = Noto Sans Bold 15px    (Window titles, card headings, topbar)
+//   font 2 = Noto Sans Bold 26px    (Hero headings, KPIs, Calculator display)
+//   font 3 = DejaVu Sans Mono 13px  (punkTerm & punkEdit)
 // ============================================================================
 
-fn glyph57(c: i64) -> i64 {
-    if c == 33 { return 4433514500 }
-    if c == 34 { return 11072962560 }
-    if c == 35 { return 11788451136 }
-    if c == 36 { return 4819720132 }
-    if c == 37 { return 26610901603 }
-    if c == 38 { return 9282278989 }
-    if c == 39 { return 4429185024 }
-    if c == 40 { return 2290360450 }
-    if c == 41 { return 8726317192 }
-    if c == 42 { return 156718208 }
-    if c == 43 { return 139432064 }
-    if c == 44 { return 136 }
-    if c == 45 { return 1015808 }
-    if c == 46 { return 198 }
-    if c == 47 { return 1109533200 }
-    if c == 48 { return 15623448110 }
-    if c == 49 { return 4701950094 }
-    if c == 50 { return 15604064799 }
-    if c == 51 { return 15604057646 }
-    if c == 52 { return 2359917634 }
-    if c == 53 { return 33854359086 }
-    if c == 54 { return 6728664622 }
-    if c == 55 { return 33321787656 }
-    if c == 56 { return 15621113390 }
-    if c == 57 { return 15621129292 }
-    if c == 58 { return 207624384 }
-    if c == 59 { return 207624328 }
-    if c == 60 { return 2290622594 }
-    if c == 61 { return 32537600 }
-    if c == 62 { return 8726284424 }
-    if c == 63 { return 15603929092 }
-    if c == 64 { return 15627640334 }
-    if c == 65 { return 15621670449 }
-    if c == 66 { return 32801506878 }
-    if c == 67 { return 15620129326 }
-    if c == 68 { return 30687151708 }
-    if c == 69 { return 33840644639 }
-    if c == 70 { return 33840644624 }
-    if c == 71 { return 15620359727 }
-    if c == 72 { return 18842895921 }
-    if c == 73 { return 15170932878 }
-    if c == 74 { return 7585466956 }
-    if c == 75 { return 18879369809 }
-    if c == 76 { return 17734058527 }
-    if c == 77 { return 19182306865 }
-    if c == 78 { return 19115132465 }
-    if c == 79 { return 15621211694 }
-    if c == 80 { return 32801505808 }
-    if c == 81 { return 15621215821 }
-    if c == 82 { return 32801509969 }
-    if c == 83 { return 15620048430 }
-    if c == 84 { return 33424543876 }
-    if c == 85 { return 18842437166 }
-    if c == 86 { return 18842436932 }
-    if c == 87 { return 18842572657 }
-    if c == 88 { return 18834663985 }
-    if c == 89 { return 18834657412 }
-    if c == 90 { return 33321787935 }
-    if c == 91 { return 15309480206 }
-    if c == 92 { return 17725261857 }
-    if c == 93 { return 15101659214 }
-    if c == 94 { return 4648337408 }
-    if c == 95 { return 31 }
-    if c == 96 { return 8724152320 }
-    if c == 97 { return 14728751 }
-    if c == 98 { return 17748772414 }
-    if c == 99 { return 15221294 }
-    if c == 100 { return 1123599919 }
-    if c == 101 { return 15269390 }
-    if c == 102 { return 6742614280 }
-    if c == 103 { return 16301102 }
-    if c == 104 { return 17748772401 }
-    if c == 105 { return 4307685518 }
-    if c == 106 { return 2153843276 }
-    if c == 107 { return 17736295058 }
-    if c == 108 { return 13023449230 }
-    if c == 109 { return 27973297 }
-    if c == 110 { return 32032305 }
-    if c == 111 { return 15255086 }
-    if c == 112 { return 32045584 }
-    if c == 113 { return 16301089 }
-    if c == 114 { return 23904784 }
-    if c == 115 { return 16267326 }
-    if c == 116 { return 8890097958 }
-    if c == 117 { return 18400877 }
-    if c == 118 { return 18400580 }
-    if c == 119 { return 18405034 }
-    if c == 120 { return 18157905 }
-    if c == 121 { return 18398254 }
-    if c == 122 { return 32575775 }
-    if c == 123 { return 2286162050 }
-    if c == 124 { return 4433514628 }
-    if c == 125 { return 8728416392 }
-    if c == 126 { return 9078784 }
-    return 0
+fn font_load() -> i64 {
+    // Filename "PUNKFONT.DAT" at RAM offset 4320
+    uefi_mem_w8(4320, 80)  uefi_mem_w8(4321, 85)  uefi_mem_w8(4322, 78)  uefi_mem_w8(4323, 75)
+    uefi_mem_w8(4324, 70)  uefi_mem_w8(4325, 79)  uefi_mem_w8(4326, 78)  uefi_mem_w8(4327, 84)
+    uefi_mem_w8(4328, 46)  uefi_mem_w8(4329, 68)  uefi_mem_w8(4330, 65)  uefi_mem_w8(4331, 84)
+    uefi_mem_w8(4332, 0)
+    let n = uefi_fs_read(4320, 65536, 60000)
+    return n
 }
 
-fn draw_ch(x: i64, y: i64, c: i64, sc: i64, col: i64) -> void {
-    let g = glyph57(c)
-    if g == 0 { return }
-    for r in 0..7 {
-        let bits = (g >> ((6 - r) * 5)) & 31
-        if bits != 0 {
-            let py = y + r * sc
-            if (bits & 16) != 0 { uefi_fill_rect(x, py, sc, sc, col) }
-            if (bits & 8)  != 0 { uefi_fill_rect(x + sc, py, sc, sc, col) }
-            if (bits & 4)  != 0 { uefi_fill_rect(x + sc * 2, py, sc, sc, col) }
-            if (bits & 2)  != 0 { uefi_fill_rect(x + sc * 3, py, sc, sc, col) }
-            if (bits & 1)  != 0 { uefi_fill_rect(x + sc * 4, py, sc, sc, col) }
+fn glyph_adv(ch: i64, fid: i64) -> i64 {
+    let mut c = ch
+    if c < 32 || c > 126 { c = 32 }
+    let ent = 65536 + (fid * 95 + (c - 32)) * 8
+    return uefi_mem_r8(ent + 6)
+}
+
+// Draw 1 anti-aliased glyph with exact proportional metrics, returns next x!
+fn draw_ch_aa(x: i64, y: i64, ch: i64, fid: i64, col: i64) -> i64 {
+    let mut c = ch
+    if c < 32 || c > 126 { c = 32 }
+    let ent = 65536 + (fid * 95 + (c - 32)) * 8
+    let off = uefi_mem_r8(ent) | (uefi_mem_r8(ent + 1) << 8)
+    let gw = uefi_mem_r8(ent + 2)
+    let gh = uefi_mem_r8(ent + 3)
+    let xoff = uefi_mem_r8(ent + 4) - 128
+    let yoff = uefi_mem_r8(ent + 5) - 128
+    let adv = uefi_mem_r8(ent + 6)
+    if gw == 0 || gh == 0 { return x + adv }
+    let bx = x + xoff
+    let by = y + yoff
+    let mut idx = 0
+    let mut py = 0
+    while py < gh {
+        let mut px = 0
+        while px < gw {
+            let b = uefi_mem_r8(68576 + off + (idx >> 1))
+            let a4 = if (idx & 1) == 0 { (b >> 4) & 15 } else { b & 15 }
+            if a4 > 0 {
+                uefi_blend_pixel(bx + px, by + py, col, a4 * 17)
+            }
+            idx += 1
+            px += 1
         }
+        py += 1
     }
+    return x + adv
 }
 
-// Draw up to 7 packed ASCII chars (big-endian in i64) with crisp 6*sc pitch!
-fn draw_p(x: i64, y: i64, p: i64, n: i64, sc: i64, col: i64) -> i64 {
-    let step = sc * 6
+// Draw up to 7 ASCII bytes packed big-endian in `v`, returning next proportional x!
+fn draw_p(x: i64, y: i64, v: i64, n: i64, fid: i64, col: i64) -> i64 {
+    let mut cx = x
     for i in 0..n {
-        let shift = (n - 1 - i) * 8
-        let c = (p >> shift) & 255
-        if c > 32 { draw_ch(x + i * step, y, c, sc, col) }
+        let sh = (n - 1 - i) * 8
+        let ch = (v >> sh) & 255
+        cx = draw_ch_aa(cx, y, ch, fid, col)
     }
-    return x + n * step
+    return cx
 }
 
-// Draw ASCII string stored in UEFI kernel RAM [off..off+len)
-fn draw_ram(x: i64, y: i64, off: i64, len: i64, sc: i64, col: i64) -> i64 {
-    let step = sc * 6
+// Draw a RAM buffer string with proportional AA font
+fn draw_ram_str(x: i64, y: i64, off: i64, len: i64, fid: i64, col: i64, max_w: i64) -> i64 {
     let mut cx = x
+    let lim = x + max_w
     for i in 0..len {
-        let c = uefi_mem_r8(off + i)
-        if c == 0 { break }
-        if c > 32 { draw_ch(cx, y, c, sc, col) }
-        cx += step
+        let ch = uefi_mem_r8(off + i)
+        if ch == 0 || ch == 10 || ch == 13 { break }
+        if cx + 10 > lim { break }
+        cx = draw_ch_aa(cx, y, ch, fid, col)
     }
     return cx
 }
 
-// Draw signed integer in decimal, returns next x
-fn draw_int(x: i64, y: i64, v: i64, sc: i64, col: i64) -> i64 {
-    let step = sc * 6
+fn draw_int(x: i64, y: i64, val: i64, fid: i64, col: i64) -> i64 {
     let mut cx = x
-    let mut n = v
-    if n < 0 { draw_ch(cx, y, 45, sc, col)  cx += step  n = 0 - n }
-    if n == 0 { draw_ch(cx, y, 48, sc, col)  return cx + step }
+    let mut n = val
+    if n < 0 { cx = draw_ch_aa(cx, y, 45, fid, col) n = 0 - n }
+    if n == 0 { return draw_ch_aa(cx, y, 48, fid, col) }
     let mut d = 1
-    while d * 10 <= n { d = d * 10 }
+    while d <= n / 10 { d *= 10 }
     while d > 0 {
-        draw_ch(cx, y, 48 + ((n / d) % 10), sc, col)
-        cx += step
-        d = d / 10
+        cx = draw_ch_aa(cx, y, 48 + (n / d) % 10, fid, col)
+        d /= 10
     }
     return cx
 }
 
-fn draw_2d(x: i64, y: i64, v: i64, sc: i64, col: i64) -> i64 {
-    let step = sc * 6
-    draw_ch(x, y, 48 + ((v / 10) % 10), sc, col)
-    draw_ch(x + step, y, 48 + (v % 10), sc, col)
-    return x + step * 2
+fn draw_2d(x: i64, y: i64, val: i64, fid: i64, col: i64) -> i64 {
+    let mut v = val
+    if v < 0 { v = 0 }
+    if v > 99 { v = v % 100 }
+    let cx = draw_ch_aa(x, y, 48 + (v / 10), fid, col)
+    return draw_ch_aa(cx, y, 48 + (v % 10), fid, col)
 }
 
-fn draw_hex2(x: i64, y: i64, b: i64, sc: i64, col: i64) -> i64 {
-    let step = sc * 6
+fn draw_hex2(x: i64, y: i64, b: i64, fid: i64, col: i64) -> i64 {
     let hi = (b >> 4) & 15
     let lo = b & 15
     let c1 = if hi < 10 { 48 + hi } else { 55 + hi }
     let c2 = if lo < 10 { 48 + lo } else { 55 + lo }
-    draw_ch(x, y, c1, sc, col)
-    draw_ch(x + step, y, c2, sc, col)
-    return x + step * 2
+    let cx = draw_ch_aa(x, y, c1, fid, col)
+    return draw_ch_aa(cx, y, c2, fid, col)
 }
 
-fn draw_mac(x: i64, y: i64, off: i64, sc: i64, col: i64) -> i64 {
+fn draw_mac(x: i64, y: i64, off: i64, fid: i64, col: i64) -> i64 {
     let mut cx = x
     for i in 0..6 {
-        cx = draw_hex2(cx, y, uefi_mem_r8(off + i), sc, col)
-        if i < 5 { draw_ch(cx, y, 58, sc, col)  cx += sc * 6 }
+        cx = draw_hex2(cx, y, uefi_mem_r8(off + i), fid, col)
+        if i < 5 { cx = draw_ch_aa(cx, y, 58, fid, col) }
     }
     return cx
 }
 
-// Helper: write up to 7 packed ASCII bytes into UEFI kernel RAM
-fn ram_p(off: i64, p: i64, n: i64) -> i64 {
+fn ram_p(off: i64, v: i64, n: i64) -> i64 {
     for i in 0..n {
-        let shift = (n - 1 - i) * 8
-        uefi_mem_w8(off + i, (p >> shift) & 255)
+        let sh = (n - 1 - i) * 8
+        uefi_mem_w8(off + i, (v >> sh) & 255)
     }
     return off + n
 }
