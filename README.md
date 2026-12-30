@@ -2,11 +2,11 @@
 
 # punkOS
 
-**A 61 KB Bootable UEFI x86-64 Graphical Operating System written 100% in [`punk`](https://github.com/punklang-dev/punk).**  
+**A 62 KB Bootable UEFI x86-64 Graphical Operating System written 100% in [`punk 0.6.0`](https://github.com/punklang-dev/punk).**  
 **Zero C · Zero Assembly Files · Zero GRUB · Zero EDK2 · Zero `gnu-efi` · Zero Flicker.**
 
 [![Architecture](https://img.shields.io/badge/arch-x86--64%20UEFI%20PE32%2B-111111?style=flat-square)](#architecture)
-[![Size](https://img.shields.io/badge/BOOTX64.EFI-61%20KB-00c853?style=flat-square)](#architecture)
+[![Size](https://img.shields.io/badge/BOOTX64.EFI-62%20KB-00c853?style=flat-square)](#architecture)
 [![Drivers](https://img.shields.io/badge/native%20drivers-6%20active-2979ff?style=flat-square)](#native-hardware-drivers)
 [![License](https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-555555?style=flat-square)](#license)
 
@@ -16,7 +16,7 @@
 
 ## Overview
 
-**punkOS** boots directly on real x86-64 UEFI hardware (from a standard FAT32 USB stick) or in QEMU/OVMF, launching a smooth, zero-flicker graphical desktop environment compiled straight from [`punkos.pnk`](punkos.pnk) into a standalone **61 KB** `EFI/BOOT/BOOTX64.EFI` binary.
+**punkOS** boots directly on real x86-64 UEFI hardware (from a standard FAT32 USB stick) or in QEMU/OVMF, launching a smooth, zero-flicker graphical desktop environment compiled straight from [`punkos.pnk`](punkos.pnk) with **`punk 0.6.0`** into a standalone **62 KB** `EFI/BOOT/BOOTX64.EFI` binary.
 
 ---
 
@@ -26,7 +26,7 @@
   UEFI Firmware (Real PC or QEMU OVMF)
                  │
                  ▼
-      EFI/BOOT/BOOTX64.EFI (61 KB PE32+, 100% punk)
+      EFI/BOOT/BOOTX64.EFI (62 KB PE32+, 100% punk 0.6.0)
                  │
     ┌────────────┼────────────┬─────────────────┐
     ▼            ▼            ▼                 ▼
@@ -82,7 +82,7 @@ cd punkOS
 
 ```bash
 git clone https://github.com/punklang-dev/punk.git
-./punk/punkc --uefi punkos.pnk EFI/BOOT/BOOTX64.EFI
+./punk/punk --target=uefi punkos.pnk EFI/BOOT/BOOTX64.EFI
 ```
 
 ---
