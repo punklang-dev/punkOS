@@ -234,10 +234,45 @@ fn exec_term_cmd(tlen_in: i64, cmd_len: i64, drv: i64) -> i64 {
     return tlen
 }
 
+// ============================================================================
+// Bare-Metal 8042 PS/2 AUX Mouse Driver (ports 0x60 / 0x64)
+// Polls ONLY AUX bytes ((status & 0x21) == 0x21) so UEFI keyboard stays 100% untouched!
+// ============================================================================
+fn ps2_wait_w() -> void {
+    for i in 0..50000 { if (port_in8(100) & 2) == 0 { return } }
+}
+fn ps2_wait_r() -> void {
+    for i in 0..50000 { if (port_in8(100) & 1) != 0 { return } }
+}
+fn ps2_drain_aux() -> void {
+    for i in 0..10000 {
+        if (port_in8(100) & 33) == 33 { let _d = port_in8(96) }
+    }
+}
+fn ps2_write_aux(cmd: i64) -> void {
+    ps2_wait_w() port_out8(100, 212)
+    ps2_wait_w() port_out8(96, cmd)
+    for i in 0..50000 {
+        if (port_in8(100) & 33) == 33 { let _ack = port_in8(96) return }
+    }
+}
+fn ps2_mouse_init() -> void {
+    ps2_wait_w() port_out8(100, 168) // Enable Auxiliary (PS/2 Mouse) port
+    ps2_wait_w() port_out8(100, 32)  // Read 8042 Command Byte
+    ps2_wait_r()
+    let ccb = port_in8(96) & 221     // Disable AUX IRQ12 (bit 1) & enable AUX clock (bit 5); preserve KBD IRQ1
+    ps2_wait_w() port_out8(100, 96)  // Write 8042 Command Byte
+    ps2_wait_w() port_out8(96, ccb)
+    ps2_write_aux(246)               // Set Defaults (0xF6)
+    ps2_write_aux(244)               // Enable Data Reporting (0xF4)
+    ps2_drain_aux()
+}
+
 fn main() -> i64 {
     let w = uefi_width()
     let h = uefi_height()
-    let drv = uefi_drivers()
+    let drv = uefi_drivers() | 4     // Bit 2 (MOUSE) always active via UEFI + Bare-Metal PS/2 8042!
+    ps2_mouse_init()
     init_default_files_and_buffers()
 
     let mut list_len = net_r16be(40)
@@ -282,11 +317,14 @@ fn main() -> i64 {
 
     let mut tick = 0
     let mut dirty = 1
+    let mut ps2_cyc = 0
+    let mut ps2_b0 = 0
+    let mut ps2_b1 = 0
 
     while true {
-        // 1. Mouse input (UEFI AbsolutePointer / SimplePointer)
-        let mp = uefi_mouse_poll()
+        // 1. Mouse input: UEFI AbsolutePointer/SimplePointer + Bare-Metal 8042 PS/2 AUX
         let mut btn = prev_btn
+        let mp = uefi_mouse_poll()
         if mp == 2 {
             let nx = uefi_mouse_dx()
             let ny = uefi_mouse_dy()
@@ -297,10 +335,33 @@ fn main() -> i64 {
             let dy = uefi_mouse_dy()
             btn = uefi_mouse_btn()
             if dx != 0 || dy != 0 || btn != prev_btn {
-                mx += dx / 4096
-                my += dy / 4096
+                let sx = if dx >= 1024 || dx <= -1024 { dx / 1024 } else if dx > 32 || dx < -32 { dx / 4 } else { dx }
+                let sy = if dy >= 1024 || dy <= -1024 { dy / 1024 } else if dy > 32 || dy < -32 { dy / 4 } else { dy }
+                mx += sx
+                my += sy
                 if mx < 0 { mx = 0 } if mx > w - 4 { mx = w - 4 }
                 if my < 0 { my = 0 } if my > h - 4 { my = h - 4 }
+                dirty = 1
+            }
+        }
+        // Drain all queued bare-metal PS/2 8042 AUX packets (never reads keyboard bytes where bit 5 == 0!)
+        let mut ps2_guard = 0
+        while (port_in8(100) & 33) == 33 && ps2_guard < 64 {
+            let b = port_in8(96)
+            ps2_guard += 1
+            if ps2_cyc == 0 {
+                if (b & 8) != 0 { ps2_b0 = b  ps2_cyc = 1 }
+            } else if ps2_cyc == 1 {
+                ps2_b1 = b  ps2_cyc = 2
+            } else {
+                ps2_cyc = 0
+                let dx = if (ps2_b0 & 16) != 0 { ps2_b1 - 256 } else { ps2_b1 }
+                let dy = if (ps2_b0 & 32) != 0 { b - 256 } else { b }
+                mx += dx
+                my -= dy
+                if mx < 0 { mx = 0 } if mx > w - 4 { mx = w - 4 }
+                if my < 0 { my = 0 } if my > h - 4 { my = h - 4 }
+                btn = ps2_b0 & 3
                 dirty = 1
             }
         }
@@ -494,8 +555,8 @@ fn main() -> i64 {
 
         // Periodic refresh (clock & monitor pulse every ~0.5s)
         tick += 1
-        if (tick % 30) == 0 {
-            uefi_mem_w8(MON_RING + ((tick / 30) % 48), 22 + ((tick * 13 + net_get_stat(3) * 7) % 72))
+        if (tick % 60) == 0 {
+            uefi_mem_w8(MON_RING + ((tick / 60) % 48), 22 + ((tick * 13 + net_get_stat(3) * 7) % 72))
             dirty = 1
         }
 
@@ -506,7 +567,7 @@ fn main() -> i64 {
             else if active_app == 1 { draw_app_terminal(wx, wy, ww, wh, theme, tlen, cmd_len) }
             else if active_app == 2 { draw_app_files(wx, wy, ww, wh, theme, list_len) }
             else if active_app == 3 { draw_app_editor(wx, wy, ww, wh, theme, elen, saved_ok) }
-            else if active_app == 4 { draw_app_monitor(wx, wy, ww, wh, theme, w, h, drv, tick / 30) }
+            else if active_app == 4 { draw_app_monitor(wx, wy, ww, wh, theme, w, h, drv, tick / 60) }
             else if active_app == 5 { draw_app_calc(wx, wy, ww, wh, theme, cval, cop) }
             else { draw_app_settings(wx, wy, ww, wh, theme) }
             draw_dock(w, h, theme, active_app)
@@ -514,7 +575,7 @@ fn main() -> i64 {
             uefi_present()
             dirty = 0
         }
-        uefi_stall_ms(16)
+        uefi_stall_ms(8)
     }
     return 0
 }
