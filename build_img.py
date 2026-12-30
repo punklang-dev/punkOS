@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-build_img.py — Pure-Python Bootable UEFI FAT32 Disk Image Builder for punkOS 0.3
+build_img.py — Pure-Python Bootable UEFI FAT32 Disk Image Builder for punkOS 0.5
 Zero external dependencies (no mkfs.vfat, no mtools, no root required).
 Produces a 100% spec-compliant MBR + EFI System Partition (0xEF, FAT32) image
 that boots directly in QEMU+OVMF and on real x86-64 UEFI PCs when flashed to USB.
@@ -70,7 +70,7 @@ def build_image(out_path: str, efi_path: str, root_files: list[tuple[str, str]])
     # 2. FAT32 Boot Sector (BPB)
     bpb = bytearray(512)
     bpb[0:3] = b"\xEB\x58\x90"
-    bpb[3:11] = b"PUNKOS03"
+    bpb[3:11] = b"PUNKOS05"
     struct.pack_into("<H", bpb, 11, SECTOR_SIZE)
     bpb[13] = 1                                  # 1 sector per cluster (512 B)
     struct.pack_into("<H", bpb, 14, RESERVED_SECTORS)

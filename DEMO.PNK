@@ -1,10 +1,20 @@
-// punk 0.7.0 sample stored on FAT32
-fn fib(n: i64) -> i64 {
-    if n <= 1 { n } else { fib(n - 1) + fib(n - 2) }
-}
+// punkOS 0.5 - Live Bare-Metal Script on FAT32
+// Click 'Run >' in punkIDE or run 'run DEMO.PNK' in punkTerm!
 fn main() -> i64 {
-    let mut sum = 0;
-    for i in 1..=10 { sum = sum + i; }
-    print_i64(sum);
-    return 0;
+    let mut sum = 0
+    for i in 1..=100 {
+        sum += i
+    }
+    println("Sum 1..=100 = {}", sum)
+
+    let mut a = 0
+    let mut b = 1
+    for k in 0..20 {
+        let next = a + b
+        a = b
+        b = next
+    }
+    println("Fib(20) = {}", a)
+    println("punkOS 0.5 Bare-Metal Interpreter OK! {}", 2026)
+    return 0
 }

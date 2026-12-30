@@ -1,0 +1,150 @@
+// ============================================================================
+// os_wm.pnk — punkOS 0.5 Real Multi-Window Compositing Window Manager
+// Supports 8 simultaneous overlapping, focusable, draggable, resizable windows
+// with real z-order, Close, Minimize-to-Dock, Maximize/Restore, and min-size!
+// Window Table in Kernel RAM:
+//   5120 + id*32 : [0]=open, [1]=minimized, [2]=maximized
+//                  [4..5]=x, [6..7]=y, [8..9]=w, [10..11]=h
+//                  [12..13]=sx, [14..15]=sy, [16..17]=sw, [18..19]=sh (saved)
+//                  [20..21]=min_w, [22..23]=min_h
+//   5400 + rank  : z-order window id (rank 0 = bottommost, rank 7 = topmost!)
+// ============================================================================
+
+fn wm_r16(off: i64) -> i64 {
+    return (uefi_mem_r8(off) << 8) | uefi_mem_r8(off + 1)
+}
+fn wm_w16(off: i64, v: i64) -> void {
+    let mut c = v
+    if c < 0 { c = 0 }
+    if c > 65535 { c = 65535 }
+    uefi_mem_w8(off, (c >> 8) & 255)
+    uefi_mem_w8(off + 1, c & 255)
+}
+
+fn wm_base(id: i64) -> i64 { return 5120 + id * 32 }
+fn wm_open_st(id: i64) -> i64 { return uefi_mem_r8(5120 + id * 32) }
+fn wm_min_st(id: i64) -> i64  { return uefi_mem_r8(5120 + id * 32 + 1) }
+fn wm_max_st(id: i64) -> i64  { return uefi_mem_r8(5120 + id * 32 + 2) }
+fn wm_x(id: i64) -> i64       { return wm_r16(5120 + id * 32 + 4) }
+fn wm_y(id: i64) -> i64       { return wm_r16(5120 + id * 32 + 6) }
+fn wm_w(id: i64) -> i64       { return wm_r16(5120 + id * 32 + 8) }
+fn wm_h(id: i64) -> i64       { return wm_r16(5120 + id * 32 + 10) }
+fn wm_minw(id: i64) -> i64    { return wm_r16(5120 + id * 32 + 20) }
+fn wm_minh(id: i64) -> i64    { return wm_r16(5120 + id * 32 + 22) }
+
+fn wm_set_geom(id: i64, x: i64, y: i64, w: i64, h: i64) -> void {
+    let b = 5120 + id * 32
+    wm_w16(b + 4, x)  wm_w16(b + 6, y)  wm_w16(b + 8, w)  wm_w16(b + 10, h)
+}
+
+fn wm_init_slot(id: i64, is_open: i64, x: i64, y: i64, w: i64, h: i64, minw: i64, minh: i64) -> void {
+    let b = 5120 + id * 32
+    uefi_mem_w8(b, is_open)
+    uefi_mem_w8(b + 1, 0)
+    uefi_mem_w8(b + 2, 0)
+    wm_w16(b + 4, x)   wm_w16(b + 6, y)   wm_w16(b + 8, w)   wm_w16(b + 10, h)
+    wm_w16(b + 12, x)  wm_w16(b + 14, y)  wm_w16(b + 16, w)  wm_w16(b + 18, h)
+    wm_w16(b + 20, minw)  wm_w16(b + 22, minh)
+}
+
+fn wm_init(sw: i64, sh: i64) -> void {
+    // Boot directly into a true multi-window workspace: Browser (left) + punkTerm (right)!
+    let bw = if sw >= 1200 { 710 } else { sw - 80 }
+    let bh = if sh >= 740 { 570 } else { sh - 134 }
+    let tx = if sw >= 1200 { 754 } else { 120 }
+    let tw = if sw >= 1200 { sw - 778 } else { 480 }
+    wm_init_slot(0, 1, 24,  48, bw,  bh,  480, 340) // 0: punkWeb OS Browser (OPEN!)
+    wm_init_slot(1, 1, tx,  48, tw,  380, 380, 260) // 1: punkTerm Shell (OPEN side-by-side!)
+    wm_init_slot(2, 0, 140, 74, 760, 500, 440, 320) // 2: Files (FAT32)
+    wm_init_slot(3, 0, 180, 58, 840, 570, 500, 380) // 3: punkEdit IDE + Live Runner
+    wm_init_slot(4, 0, 160, 68, 820, 510, 540, 360) // 4: System Monitor & Processes
+    wm_init_slot(5, 0, tx + 60, 250, 320, 404, 280, 360) // 5: Calculator
+    wm_init_slot(6, 0, 200, 86, 780, 430, 520, 360) // 6: Settings & Appearance
+    wm_init_slot(7, 0, 260, 76, 660, 470, 420, 320) // 7: punk3D Raycaster Arena
+    for i in 0..8 { uefi_mem_w8(5400 + i, 7 - i) }  // Window 0 topmost, Window 1 right behind it!
+}
+
+fn wm_z_at(rank: i64) -> i64 { return uefi_mem_r8(5400 + rank) }
+
+// Bring window `id` to the very top of z-order (rank 7)!
+fn wm_focus(id: i64) -> void {
+    let mut pos = -1
+    for i in 0..8 {
+        if uefi_mem_r8(5400 + i) == id { pos = i  break }
+    }
+    if pos < 0 || pos == 7 { return }
+    let mut i = pos
+    while i < 7 {
+        uefi_mem_w8(5400 + i, uefi_mem_r8(5400 + i + 1))
+        i += 1
+    }
+    uefi_mem_w8(5400 + 7, id)
+}
+
+// Find topmost visible (open && !minimized) window ID, or -1 if desktop is clear
+fn wm_top_visible() -> i64 {
+    let mut r = 7
+    while r >= 0 {
+        let id = uefi_mem_r8(5400 + r)
+        if wm_open_st(id) == 1 && wm_min_st(id) == 0 { return id }
+        r -= 1
+    }
+    return -1
+}
+
+fn wm_open_or_focus(id: i64) -> void {
+    let b = 5120 + id * 32
+    uefi_mem_w8(b, 1)
+    uefi_mem_w8(b + 1, 0)
+    wm_focus(id)
+}
+
+fn wm_close(id: i64) -> void {
+    let b = 5120 + id * 32
+    uefi_mem_w8(b, 0)
+    uefi_mem_w8(b + 1, 0)
+    uefi_mem_w8(b + 2, 0)
+}
+
+fn wm_minimize(id: i64) -> void {
+    let b = 5120 + id * 32
+    uefi_mem_w8(b + 1, 1)
+}
+
+fn wm_toggle_max(id: i64, sw: i64, sh: i64) -> void {
+    let b = 5120 + id * 32
+    if uefi_mem_r8(b + 2) == 0 {
+        wm_w16(b + 12, wm_x(id))  wm_w16(b + 14, wm_y(id))
+        wm_w16(b + 16, wm_w(id))  wm_w16(b + 18, wm_h(id))
+        uefi_mem_w8(b + 2, 1)
+        wm_set_geom(id, 14, 42, sw - 28, sh - 124)
+    } else {
+        uefi_mem_w8(b + 2, 0)
+        wm_set_geom(id, wm_r16(b + 12), wm_r16(b + 14), wm_r16(b + 16), wm_r16(b + 18))
+    }
+}
+
+// Top-to-bottom hit test: returns topmost visible window containing (mx, my), or -1
+fn wm_hit_test(mx: i64, my: i64) -> i64 {
+    let mut r = 7
+    while r >= 0 {
+        let id = uefi_mem_r8(5400 + r)
+        if wm_open_st(id) == 1 && wm_min_st(id) == 0 {
+            let wx = wm_x(id)  let wy = wm_y(id)
+            let ww = wm_w(id)  let wh = wm_h(id)
+            if mx >= wx && mx <= wx + ww && my >= wy && my <= wy + wh {
+                return id
+            }
+        }
+        r -= 1
+    }
+    return -1
+}
+
+// True if (mx, my) is on the bottom-right 18x18 resize grip of window `id`
+fn wm_in_resize_grip(id: i64, mx: i64, my: i64) -> i64 {
+    let wx = wm_x(id)  let wy = wm_y(id)
+    let ww = wm_w(id)  let wh = wm_h(id)
+    if mx >= wx + ww - 20 && mx <= wx + ww && my >= wy + wh - 20 && my <= wy + wh { return 1 }
+    return 0
+}

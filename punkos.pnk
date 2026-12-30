@@ -1,13 +1,12 @@
 // ============================================================================
-// punkos.pnk — punkOS 0.4 Modern 2026 Bare-Metal x86-64 UEFI OS Kernel
-// 100% written in punk 0.7.0 (0 C, 0 Linux, 0 libc, 0 GRUB)
-// Features: Anti-Aliased Noto Sans + Mono fonts, Glassmorphic Compositor,
-// Direct-VRAM 0.02 ms Cursor, 1:1 Absolute VMMouse + UEFI + PS/2 8042,
-// Real FAT32 Persistence, Real Ethernet+TCP/IP+HTTP, Hardware RTC, 7 Apps!
+// punkos.pnk — punkOS 0.5 True Bare-Metal Multi-Window UEFI Operating System
+// 100% pure punk 0.7.0 (0 Linux, 0 C, 0 libc, 0 GRUB, 0 External Libraries)
 // ============================================================================
 
 import "os_font.pnk"
 import "os_net.pnk"
+import "os_wm.pnk"
+import "os_interp.pnk"
 import "os_gfx.pnk"
 import "os_apps.pnk"
 
@@ -33,8 +32,7 @@ fn term_append_ram(tlen: i64, off: i64, len: i64) -> i64 {
 }
 
 fn term_append_int(tlen: i64, val: i64) -> i64 {
-    let mut n = tlen
-    let mut v = val
+    let mut n = tlen  let mut v = val
     if v < 0 { n = term_append_ch(n, 45)  v = 0 - v }
     if v == 0 { return term_append_ch(n, 48) }
     let mut d = 1
@@ -43,70 +41,128 @@ fn term_append_int(tlen: i64, val: i64) -> i64 {
     return n
 }
 
-fn cmd_eq2(c0: i64, c1: i64, len: i64) -> i64 {
-    return if len == 2 && uefi_mem_r8(41000) == c0 && uefi_mem_r8(41000 + 1) == c1 { 1 } else { 0 }
-}
-fn cmd_eq3(c0: i64, c1: i64, c2: i64, len: i64) -> i64 {
-    return if len >= 3 && uefi_mem_r8(41000) == c0 && uefi_mem_r8(41000 + 1) == c1 && uefi_mem_r8(41000 + 2) == c2 { 1 } else { 0 }
-}
-fn cmd_eq4(c0: i64, c1: i64, c2: i64, c3: i64, len: i64) -> i64 {
-    return if len >= 4 && uefi_mem_r8(41000) == c0 && uefi_mem_r8(41000 + 1) == c1 && uefi_mem_r8(41000 + 2) == c2 && uefi_mem_r8(41000 + 3) == c3 { 1 } else { 0 }
+fn cmd_word_hash(cmd_len: i64) -> i64 {
+    let mut h = 17  let mut i = 0
+    while i < cmd_len && uefi_mem_r8(41000 + i) == 32 { i += 1 }
+    while i < cmd_len && uefi_mem_r8(41000 + i) != 32 {
+        h = (h * 131 + uefi_mem_r8(41000 + i)) % 1000000007
+        i += 1
+    }
+    return h
 }
 
-fn init_default_files_and_buffers() -> void {
+fn cmd_extract_arg(cmd_len: i64, dst_off: i64) -> i64 {
+    let mut i = 0
+    while i < cmd_len && uefi_mem_r8(41000 + i) == 32 { i += 1 }
+    while i < cmd_len && uefi_mem_r8(41000 + i) != 32 { i += 1 }
+    while i < cmd_len && uefi_mem_r8(41000 + i) == 32 { i += 1 }
+    let mut n = 0
+    while i < cmd_len && n < 60 && uefi_mem_r8(41000 + i) != 32 {
+        uefi_mem_w8(dst_off + n, uefi_mem_r8(41000 + i))
+        i += 1  n += 1
+    }
+    uefi_mem_w8(dst_off + n, 0)
+    return n
+}
+
+fn fetch_url_buf(url_len: i64) -> i64 {
+    let mut s = 0
+    if url_len > 7 && uefi_mem_r8(6144) == 104 && uefi_mem_r8(6148) == 58 && uefi_mem_r8(6149) == 47 && uefi_mem_r8(6150) == 47 { s = 7 }
+    let mut host_len = 0
+    let mut port = 80
+    let mut i = s
+    while i < url_len && uefi_mem_r8(6144 + i) != 47 && uefi_mem_r8(6144 + i) != 58 {
+        uefi_mem_w8(4352 + host_len, uefi_mem_r8(6144 + i))
+        host_len += 1  i += 1
+    }
+    uefi_mem_w8(4352 + host_len, 0)
+    if i < url_len && uefi_mem_r8(6144 + i) == 58 {
+        i += 1  port = 0
+        while i < url_len && uefi_mem_r8(6144 + i) >= 48 && uefi_mem_r8(6144 + i) <= 57 {
+            port = port * 10 + (uefi_mem_r8(6144 + i) - 48)  i += 1
+        }
+        if port == 0 { port = 80 }
+    }
+    if host_len == 0 { return 0 }
+    let c0 = uefi_mem_r8(4352)
+    let mut ip = 0
+    if c0 >= 48 && c0 <= 57 {
+        let mut oct = 0  let mut p = 0
+        for k in 0..4 {
+            oct = 0
+            while p < host_len && uefi_mem_r8(4352 + p) >= 48 && uefi_mem_r8(4352 + p) <= 57 {
+                oct = oct * 10 + (uefi_mem_r8(4352 + p) - 48)  p += 1
+            }
+            ip = (ip << 8) | (oct & 255)
+            p += 1
+        }
+    } else {
+        ip = net_dns_resolve(4352, host_len)
+    }
+    if ip == 0 { return 0 }
+    return net_http_get(ip, port, 4352, host_len, 49152, 11000)
+}
+
+fn init_os_buffers() -> void {
     uefi_net_mac(0)
     let ln = uefi_fs_list(16384, 4096)
     net_w16be(40, if ln > 0 { ln } else { 0 })
 
-    let mut np = 29000
-    np = ram_p(np, 22042271542357588, 7)
-    np = ram_p(np, 22612, 2)
-    uefi_mem_w8(np, 0)
+    let mut up = 6144
+    up = ram_p(up, 29401441025797935, 7)
+    up = ram_p(up, 13845248793784878, 7)
+    up = ram_p(up, 14137731906025520, 7)
+    up = ram_p(up, 47, 1)
+    net_w16be(50, up - 6144)
 
-    let mut wp = 4352
-    wp = ram_p(wp, 24564516822928709, 7)
-    wp = ram_p(wp, 777279572, 4)
-    uefi_mem_w8(wp, 0)
-    let rn = uefi_fs_read(4352, 20480, 8192)
+    let mut np = 29000
+    np = ram_p(np, 19216496759558222, 7)
+    np = ram_p(np, 75, 1)
+    uefi_mem_w8(np, 0)
+    let rn = uefi_fs_read(29000, 20480, 8192)
     if rn > 0 {
         net_w16be(42, rn)
     } else {
         let mut ep = 20480
-        ep = ram_p(ep, 24599839172947301, 7)
-        ep = ram_p(ep, 9135219889173870, 7)
-        ep = ram_p(ep, 30205040948948532, 7)
-        ep = ram_p(ep, 9390302911818100, 7)
-        ep = ram_p(ep, 9135178416136296, 7)
-        ep = ram_p(ep, 28554751308295780, 7)
-        ep = ram_p(ep, 9116516530481952, 7)
-        ep = ram_p(ep, 23469584197645423, 7)
-        ep = ram_p(ep, 9082418953396264, 7)
-        ep = ram_p(ep, 19775078261729582, 7)
-        ep = ram_p(ep, 23662, 2)
+        ep = ram_p(ep, 28831533177596270, 7)
+        ep = ram_p(ep, 11304217243164777, 7)
+        ep = ram_p(ep, 15256962850234400, 7)
+        ep = ram_p(ep, 9042849185407085, 7)
+        ep = ram_p(ep, 33060254999997728, 7)
+        ep = ram_p(ep, 17205364279746592, 7)
+        ep = ram_p(ep, 9119828096870688, 7)
+        ep = ram_p(ep, 29675957097737789, 7)
+        ep = ram_p(ep, 13845257120325747, 7)
+        ep = ram_p(ep, 33052557206954089, 7)
+        ep = ram_p(ep, 9144681696862240, 7)
+        ep = ram_p(ep, 31650994541849710, 7)
+        ep = ram_p(ep, 11296740916142129, 7)
+        ep = ram_p(ep, 12998689281814560, 7)
+        ep = ram_p(ep, 17205688331807776, 7)
+        ep = ram_p(ep, 32498734022139936, 7)
+        ep = ram_p(ep, 9042874955232626, 7)
+        ep = ram_p(ep, 121084524002570, 6)
         net_w16be(42, ep - 20480)
     }
 
     let mut tp = 32768
     tp = ram_p(tp, 31654314498806560, 7)
-    tp = ram_p(tp, 13561600300038198, 7)
-    tp = ram_p(tp, 12725971460638022, 7)
-    tp = ram_p(tp, 20583181496512101, 7)
-    tp = ram_p(tp, 30434655542275691, 7)
-    tp = ram_p(tp, 9060174307143724, 7)
-    tp = ram_p(tp, 9060115070673507, 7)
-    tp = ram_p(tp, 2710638, 3)
-    tp = ram_p(tp, 18981339216834148, 7)
-    tp = ram_p(tp, 32433533186567280, 7)
-    tp = ram_p(tp, 9143677955022972, 7)
-    tp = ram_p(tp, 9116469466004512, 7)
-    tp = ram_p(tp, 29667449811920489, 7)
-    tp = ram_p(tp, 29027640093469038, 7)
-    tp = ram_p(tp, 29027640092812660, 7)
-    tp = ram_p(tp, 27980511425099118, 7)
-    tp = ram_p(tp, 27423353845063796, 7)
-    tp = ram_p(tp, 29384918100376608, 7)
-    tp = ram_p(tp, 27985205376721020, 7)
-    tp = ram_p(tp, 35662831443054, 6)
+    tp = ram_p(tp, 13561604592203116, 7)
+    tp = ram_p(tp, 32766740759408228, 7)
+    tp = ram_p(tp, 31374703002481262, 7)
+    tp = ram_p(tp, 28547858016772172, 7)
+    tp = ram_p(tp, 29676323361005616, 7)
+    tp = ram_p(tp, 9081056052387948, 7)
+    tp = ram_p(tp, 452622231818, 5)
+    tp = ram_p(tp, 23769763035507827, 7)
+    tp = ram_p(tp, 9143677802869792, 7)
+    tp = ram_p(tp, 19216496759558222, 7)
+    tp = ram_p(tp, 21146340745704814, 7)
+    tp = ram_p(tp, 9082263695208016, 7)
+    tp = ram_p(tp, 22037651076968563, 7)
+    tp = ram_p(tp, 9143678021496423, 7)
+    tp = ram_p(tp, 9143677887016048, 7)
+    tp = ram_p(tp, 10, 1)
     net_w16be(44, tp - 32768)
 }
 
@@ -116,234 +172,242 @@ fn exec_term_cmd(tlen0: i64, cmd_len: i64, drv: i64) -> i64 {
     tlen = term_append_ram(tlen, 41000, cmd_len)
     tlen = term_append_ch(tlen, 10)
 
-    if cmd_eq4(104, 101, 108, 112, cmd_len) == 1 {
-        let mut p = 4400
-        p = ram_p(p, 18981339216834148, 7)
-        p = ram_p(p, 32433533186567280, 7)
-        p = ram_p(p, 12420549136097379, 7)
-        p = ram_p(p, 27430805612095075, 7)
-        p = ram_p(p, 31365108548971552, 7)
-        p = ram_p(p, 31641120289857638, 7)
-        p = ram_p(p, 28556942946082933, 7)
-        p = ram_p(p, 31069369914892404, 7)
-        p = ram_p(p, 29384918101139555, 7)
-        p = ram_p(p, 30510766686478450, 7)
-        p = ram_p(p, 28537203398552608, 7)
-        p = ram_p(p, 7300710, 3)
-        tlen = term_append_ram(tlen, 4400, p - 4400)
-        tlen = term_append_ch(tlen, 10)
-    } else if cmd_eq2(108, 115, cmd_len) == 1 {
+    let kw = cmd_word_hash(cmd_len)
+    let alen = cmd_extract_arg(cmd_len, 4352)
+
+    if kw == 242047607 {
+        let mut p = 4500
+        p = ram_p(p, 30525930843890036, 7)
+        p = ram_p(p, 9073609082151028, 7)
+        p = ram_p(p, 31372792224037990, 7)
+        p = ram_p(p, 17499966426390588, 7)
+        p = ram_p(p, 28778806867485801, 7)
+        p = ram_p(p, 32686541083913248, 7)
+        p = ram_p(p, 32217263192696382, 7)
+        p = ram_p(p, 12420566315966571, 7)
+        p = ram_p(p, 29674084207718505, 7)
+        p = ram_p(p, 25662, 2)
+        tlen = term_append_ram(tlen, 4500, p - 4500)  tlen = term_append_ch(tlen, 10)
+        p = 4500
+        p = ram_p(p, 29667449811920489, 7)
+        p = ram_p(p, 29040440437730919, 7)
+        p = ram_p(p, 12420531977744428, 7)
+        p = ram_p(p, 9136316196152620, 7)
+        p = ram_p(p, 9135190981829932, 7)
+        p = ram_p(p, 9116516463243820, 7)
+        p = ram_p(p, 9132979023474548, 7)
+        p = ram_p(p, 189522732646, 5)
+        tlen = term_append_ram(tlen, 4500, p - 4500)  tlen = term_append_ch(tlen, 10)
+    } else if kw == 306000 {
         let ln = uefi_fs_list(16384, 4096)
         net_w16be(40, ln)
         tlen = term_append_ram(tlen, 16384, ln)
-    } else if cmd_eq3(99, 97, 116, cmd_len) == 1 {
-        let mut p = 4352
-        p = ram_p(p, 24564516822928709, 7)
-        p = ram_p(p, 777279572, 4)
-        uefi_mem_w8(p, 0)
-        let rn = uefi_fs_read(4352, 4500, 1024)
-        if rn > 0 {
-            tlen = term_append_ram(tlen, 4500, rn)
-            tlen = term_append_ch(tlen, 10)
-        } else {
-            let mut ep = 4400
-            ep = ram_p(ep, 19819162643748677, 7)
-            ep = ram_p(ep, 21466106107866708, 7)
-            ep = ram_p(ep, 24862296219022368, 7)
-            ep = ram_p(ep, 112628897571886, 6)
-            tlen = term_append_ram(tlen, 4400, ep - 4400)
-            tlen = term_append_ch(tlen, 10)
+    } else if kw == 39929309 {
+        if alen == 0 {
+            let mut p = 4352
+            p = ram_p(p, 24564516822928709, 7)
+            p = ram_p(p, 777279572, 4)
+            uefi_mem_w8(p, 0)
         }
-    } else if cmd_eq4(112, 105, 110, 103, cmd_len) == 1 {
+        let rn = uefi_fs_read(4352, 4600, 1200)
+        if rn > 0 { tlen = term_append_ram(tlen, 4600, rn)  tlen = term_append_ch(tlen, 10) }
+        else {
+            let mut p = 4500
+            p = ram_p(p, 27973174513657449, 7)
+            p = ram_p(p, 30510487450907680, 7)
+            p = ram_p(p, 439956631140, 5)
+            tlen = term_append_ram(tlen, 4500, p - 4500)  tlen = term_append_ch(tlen, 10)
+        }
+    } else if kw == 264869084 && alen > 0 {
+        let mut ep = 4600
+        ep = ram_p(ep, 13281139522430305, 7)
+        ep = ram_p(ep, 32762578013351456, 7)
+        ep = ram_p(ep, 31654314498806560, 7)
+        ep = ram_p(ep, 808334602, 4)
+        let _w = uefi_fs_write(4352, 4600, ep - 4600)
+        net_w16be(40, uefi_fs_list(16384, 4096))
+        let mut p = 4500
+        p = ram_p(p, 17486922610205044, 7)
+        p = ram_p(p, 28539062967692389, 7)
+        p = ram_p(p, 9129718033301844, 7)
+        p = ram_p(p, 858929696, 4)
+        tlen = term_append_ram(tlen, 4500, p - 4500)
+        tlen = term_append_ram(tlen, 4352, alen)
+        tlen = term_append_ch(tlen, 10)
+    } else if kw == 306780 && alen > 0 {
+        let ok = uefi_fs_delete(4352)
+        net_w16be(40, uefi_fs_list(16384, 4096))
+        let mut p = 4500
+        if ok == 1 { p = ram_p(p, 17486926687528308, 7)
+p = ram_p(p, 28539062968282989, 7)
+p = ram_p(p, 9084445654200890, 7)
+p = ram_p(p, 32, 1) }
+        else { p = ram_p(p, 32208243764126057, 7)
+p = ram_p(p, 30510778199469938, 7)
+p = ram_p(p, 32, 1) }
+        tlen = term_append_ram(tlen, 4500, p - 4500)
+        tlen = term_append_ram(tlen, 4352, alen)
+        tlen = term_append_ch(tlen, 10)
+    } else if kw == 235285784 && alen > 0 {
+        for fi in 0..alen { uefi_mem_w8(29000 + fi, uefi_mem_r8(4352 + fi)) }
+        uefi_mem_w8(29000 + alen, 0)
+        let rn = uefi_fs_read(29000, 20480, 8192)
+        net_w16be(42, if rn > 0 { rn } else { 0 })
+        wm_open_or_focus(3)
+    } else if kw == 40189338 {
+        if alen == 0 {
+            let mut p = 4352
+            p = ram_p(p, 19216496759558222, 7)
+            p = ram_p(p, 75, 1)
+            uefi_mem_w8(p, 0)
+        }
+        let rn = uefi_fs_read(4352, 4600, 4000)
+        if rn > 0 {
+            let ol = punk_interp_run(4600, rn)
+            let mut p = 4500
+            p = ram_p(p, 17487025656917611, 7)
+            p = ram_p(p, 9123122374865520, 7)
+            p = ram_p(p, 26212793018053664, 7)
+            p = ram_p(p, 12346, 2)
+            tlen = term_append_ram(tlen, 4500, p - 4500)  tlen = term_append_ch(tlen, 10)
+            tlen = term_append_ram(tlen, 10240, ol)
+        } else {
+            let mut p = 4500
+            p = ram_p(p, 32217263627072355, 7)
+            p = ram_p(p, 32204079050550895, 7)
+            p = ram_p(p, 32686721627156068, 7)
+            tlen = term_append_ram(tlen, 4500, p - 4500)  tlen = term_append_ch(tlen, 10)
+        }
+    } else if kw == 306524 {
+        for id in 0..8 {
+            if wm_open_st(id) == 1 {
+                let mut p = 4500
+                p = ram_p(p, 68308506854461, 6)
+                tlen = term_append_ram(tlen, 4500, p - 4500)
+                tlen = term_append_int(tlen, id + 1)
+                tlen = term_append_ch(tlen, 32)
+                tlen = term_append_int(tlen, wm_w(id))
+                tlen = term_append_ch(tlen, 120)
+                tlen = term_append_int(tlen, wm_h(id))
+                tlen = term_append_ch(tlen, 10)
+            }
+        }
+    } else if kw == 248860520 && alen > 0 {
+        let pid = uefi_mem_r8(4352) - 48
+        if pid >= 1 && pid <= 8 { wm_close(pid - 1) }
+    } else if kw == 260101232 {
         let ms = net_icmp_ping()
-        let mut p = 4400
+        let mut p = 4500
         if ms >= 0 {
-            p = ram_p(p, 22598598686421296, 7)
-            p = ram_p(p, 13000823897207354, 7)
-            p = ram_p(p, 9061307796060532, 7)
-            p = ram_p(p, 28555555642699629, 7)
-            p = ram_p(p, 9120867517036385, 7)
-            p = ram_p(p, 34106990052799549, 7)
-            tlen = term_append_ram(tlen, 4400, p - 4400)
+            p = ram_p(p, 17486977755399968, 7)
+            p = ram_p(p, 13845248793784878, 7)
+            p = ram_p(p, 14137658774528098, 7)
+            p = ram_p(p, 34186451254780018, 7)
+            p = ram_p(p, 7631933, 3)
+            tlen = term_append_ram(tlen, 4500, p - 4500)
             tlen = term_append_int(tlen, ms)
-            p = 4400
+            p = 4500
             p = ram_p(p, 9127540482920267, 7)
             p = ram_p(p, 41, 1)
-            tlen = term_append_ram(tlen, 4400, p - 4400)
+            tlen = term_append_ram(tlen, 4500, p - 4500)
         } else {
-            p = ram_p(p, 22598598686421296, 7)
-            p = ram_p(p, 13000823897207354, 7)
-            p = ram_p(p, 9135195410493301, 7)
-            p = ram_p(p, 32686455137002851, 7)
-            p = ram_p(p, 30153355935175968, 7)
-            p = ram_p(p, 28483055684427854, 7)
-            p = ram_p(p, 4801321, 3)
-            tlen = term_append_ram(tlen, 4400, p - 4400)
+            p = ram_p(p, 22598598686438505, 7)
+            p = ram_p(p, 469853238644, 5)
+            tlen = term_append_ram(tlen, 4500, p - 4500)
         }
         tlen = term_append_ch(tlen, 10)
-    } else if cmd_eq4(105, 102, 99, 111, cmd_len) == 1 {
-        let mut p = 4400
-        p = ram_p(p, 28556963482312809, 7)
-        p = ram_p(p, 31073796868878382, 7)
-        p = ram_p(p, 13561591940330799, 7)
-        p = ram_p(p, 14131061422782240, 7)
-        p = ram_p(p, 13845248793784878, 7)
-        p = ram_p(p, 14109072331535136, 7)
-        p = ram_p(p, 13845248793784878, 7)
-        p = ram_p(p, 56213076473917, 6)
-        tlen = term_append_ram(tlen, 4400, p - 4400)
+    } else if kw == 910283266 {
+        let mut p = 4500
+        p = ram_p(p, 17487068672831546, 7)
+        p = ram_p(p, 9061282257841714, 7)
+        p = ram_p(p, 13001953423537184, 7)
+        p = ram_p(p, 9120960593604654, 7)
+        p = ram_p(p, 13561591940390944, 7)
+        p = ram_p(p, 7632957, 3)
+        tlen = term_append_ram(tlen, 4500, p - 4500)
         tlen = term_append_int(tlen, net_get_stat(1))
-        p = 4400
+        p = 4500
         p = ram_p(p, 544372797, 4)
-        tlen = term_append_ram(tlen, 4400, p - 4400)
+        tlen = term_append_ram(tlen, 4500, p - 4500)
         tlen = term_append_int(tlen, net_get_stat(3))
         tlen = term_append_ch(tlen, 10)
-    } else if cmd_eq4(102, 101, 116, 99, cmd_len) == 1 || cmd_eq4(104, 116, 116, 112, cmd_len) == 1 {
-        let mut hp = 4352
-        hp = ram_p(hp, 13845248793784878, 7)
-        hp = ram_p(hp, 50, 1)
-        let hl = net_http_get(167772674, 18080, 4352, 8, 49152, 4096)
+    } else if kw == 119372147 || kw == 242306070 {
+        let hl = fetch_url_buf(net_r16be(50))
         net_w16be(46, if hl > 0 { hl } else { 0 })
         if hl > 0 {
-            tlen = term_append_ram(tlen, 49152, if hl > 240 { 240 } else { hl })
+            tlen = term_append_ram(tlen, 49152, if hl > 200 { 200 } else { hl })
             tlen = term_append_ch(tlen, 10)
         } else {
-            let mut p = 4400
-            p = ram_p(p, 20358919421453925, 7)
-            p = ram_p(p, 32760396169765225, 7)
-            p = ram_p(p, 30510778195406447, 7)
-            p = ram_p(p, 9134078803993970, 7)
-            p = ram_p(p, 9129718031921198, 7)
-            p = ram_p(p, 13561591940397617, 7)
-            p = ram_p(p, 241327157289, 5)
-            tlen = term_append_ram(tlen, 4400, p - 4400)
-            tlen = term_append_ch(tlen, 10)
+            let mut p = 4500
+            p = ram_p(p, 29401441025794150, 7)
+            p = ram_p(p, 28556942945314401, 7)
+            p = ram_p(p, 1768711524, 4)
+            tlen = term_append_ram(tlen, 4500, p - 4500)  tlen = term_append_ch(tlen, 10)
         }
-    } else if cmd_eq4(115, 121, 115, 105, cmd_len) == 1 || cmd_eq4(117, 110, 97, 109, cmd_len) == 1 {
-        let mut p = 4400
-        p = ram_p(p, 31654314498806560, 7)
-        p = ram_p(p, 13561600300294229, 7)
-        p = ram_p(p, 19499053284341814, 7)
-        p = ram_p(p, 12725971460310323, 7)
-        p = ram_p(p, 14121167356981365, 7)
-        p = ram_p(p, 31080033429632814, 7)
-        p = ram_p(p, 13546516373598838, 7)
-        p = ram_p(p, 104923391028029, 6)
-        tlen = term_append_ram(tlen, 4400, p - 4400)
-        tlen = term_append_int(tlen, drv)
-        tlen = term_append_ch(tlen, 10)
-    } else if cmd_eq4(99, 108, 101, 97, cmd_len) == 1 {
+    } else if kw == 556779001 || kw == 724708764 {
+        let mut p = 4500
+        p = ram_p(p, 17487115934657359, 7)
+        p = ram_p(p, 23397814372737144, 7)
+        p = ram_p(p, 15822381254975573, 7)
+        p = ram_p(p, 19499053281539436, 7)
+        p = ram_p(p, 32766740759408228, 7)
+        p = ram_p(p, 31374702416000366, 7)
+        p = ram_p(p, 30153213813927472, 7)
+        p = ram_p(p, 12420290049763682, 7)
+        p = ram_p(p, 25385, 2)
+        tlen = term_append_ram(tlen, 4500, p - 4500)  tlen = term_append_ch(tlen, 10)
+    } else if kw == 251351361 {
         tlen = 0
-    } else if cmd_eq4(114, 101, 98, 111, cmd_len) == 1 {
+    } else if kw == 551365050 {
         uefi_reboot()
-    } else if cmd_eq3(111, 102, 102, cmd_len) == 1 || cmd_eq4(112, 111, 119, 101, cmd_len) == 1 {
+    } else if kw == 40135882 || kw == 103062850 {
         uefi_shutdown()
     } else if cmd_len > 0 {
-        let mut p = 4400
+        let mut p = 4500
         p = ram_p(p, 24046780713760622, 7)
         p = ram_p(p, 9116529483145582, 7)
         p = ram_p(p, 28198214062141541, 7)
         p = ram_p(p, 9050528586428455, 7)
         p = ram_p(p, 46, 1)
-        tlen = term_append_ram(tlen, 4400, p - 4400)
-        tlen = term_append_ch(tlen, 10)
+        tlen = term_append_ram(tlen, 4500, p - 4500)  tlen = term_append_ch(tlen, 10)
     }
     return tlen
 }
 
-// Bare-Metal 8042 PS/2 AUX Mouse Driver (fallback when VMMouse & UEFI Pointer are unavailable)
-fn ps2_wait_w() -> void {
-    for i in 0..50000 { if (port_in8(100) & 2) == 0 { return } }
-}
-fn ps2_wait_r() -> void {
-    for i in 0..50000 { if (port_in8(100) & 1) != 0 { return } }
-}
-fn ps2_drain_aux() -> void {
-    for i in 0..10000 {
-        if (port_in8(100) & 33) == 33 { let _d = port_in8(96) }
-    }
-}
+fn ps2_wait_w() -> void { for i in 0..50000 { if (port_in8(100) & 2) == 0 { return } } }
+fn ps2_wait_r() -> void { for i in 0..50000 { if (port_in8(100) & 1) != 0 { return } } }
+fn ps2_drain_aux() -> void { for i in 0..10000 { if (port_in8(100) & 33) == 33 { let _d = port_in8(96) } } }
 fn ps2_write_aux(cmd: i64) -> void {
-    ps2_wait_w() port_out8(100, 212)
-    ps2_wait_w() port_out8(96, cmd)
-    for i in 0..50000 {
-        if (port_in8(100) & 33) == 33 { let _ack = port_in8(96) return }
-    }
+    ps2_wait_w() port_out8(100, 212)  ps2_wait_w() port_out8(96, cmd)
+    for i in 0..50000 { if (port_in8(100) & 33) == 33 { let _a = port_in8(96) return } }
 }
 fn ps2_mouse_init() -> void {
-    ps2_wait_w() port_out8(100, 168)
-    ps2_wait_w() port_out8(100, 32)
-    ps2_wait_r()
+    ps2_wait_w() port_out8(100, 168)  ps2_wait_w() port_out8(100, 32)  ps2_wait_r()
     let ccb = port_in8(96) & 221
-    ps2_wait_w() port_out8(100, 96)
-    ps2_wait_w() port_out8(96, ccb)
-    ps2_write_aux(246)
-    ps2_write_aux(244)
-    ps2_drain_aux()
-}
-
-// Compute compact hover-zone signature so UI only re-renders when hovering enters/leaves a widget!
-fn compute_hover_sig(w: i64, h: i64, wx: i64, wy: i64, ww: i64, wh: i64, app: i64, mx: i64, my: i64) -> i64 {
-    let di = dock_hover_idx(w, h, mx, my)
-    if di >= 0 { return 100 + di }
-    if my >= wy + 12 && my <= wy + 32 && mx >= wx + 12 && mx <= wx + 70 { return 200 }
-    if app == 0 {
-        if my >= wy + 52 && my <= wy + 88 && mx >= wx + ww - 124 && mx <= wx + ww - 20 { return 300 }
-        if my >= wy + 98 && my <= wy + 130 && mx >= wx + 20 {
-            let rel = mx - (wx + 20)
-            let ti = rel / 128
-            if ti >= 0 && ti < 5 && (rel % 128) <= 118 { return 310 + ti }
-        }
-    } else if app == 2 {
-        if my >= wy + 60 && my <= wy + 88 && mx >= wx + ww - 120 && mx <= wx + ww - 30 { return 400 }
-        if my >= wy + 106 && mx >= wx + 20 && mx <= wx + ww - 20 {
-            let rel = my - (wy + 106)
-            let r = rel / 40
-            if r >= 0 && r < 10 && (rel % 40) <= 34 { return 410 + r }
-        }
-    } else if app == 3 {
-        if my >= wy + 54 && my <= wy + 86 {
-            if mx >= wx + 20 && mx <= wx + 150 { return 501 }
-            if mx >= wx + 160 && mx <= wx + 306 { return 502 }
-            if mx >= wx + 316 && mx <= wx + 394 { return 503 }
-        }
-    } else if app == 5 {
-        let bw = (ww - 64) / 4
-        if my >= wy + 140 && mx >= wx + 20 {
-            let cr = (my - (wy + 140)) / 64
-            let cc = (mx - (wx + 20)) / (bw + 8)
-            if cr >= 0 && cr < 4 && cc >= 0 && cc < 4 { return 600 + cr * 4 + cc }
-        }
-    } else if app == 6 {
-        let sw = (ww - 84) / 4
-        if my >= wy + 208 && my <= wy + 316 && mx >= wx + 24 {
-            let ti = (mx - (wx + 24)) / (sw + 12)
-            if ti >= 0 && ti < 4 { return 700 + ti }
-        }
-        if my >= wy + 344 && my <= wy + 384 {
-            if mx >= wx + 24 && mx <= wx + 184 { return 710 }
-            if mx >= wx + 200 && mx <= wx + 360 { return 711 }
-        }
-    }
-    return 0
+    ps2_wait_w() port_out8(100, 96)   ps2_wait_w() port_out8(96, ccb)
+    ps2_write_aux(246)  ps2_write_aux(244)  ps2_drain_aux()
 }
 
 fn main() -> i64 {
     let w = uefi_width()
     let h = uefi_height()
     let drv = uefi_drivers() | 4
-    let _fn = font_load()
+    let _fl = font_load()
     let vmm_ok = uefi_vmmouse_init()
     if vmm_ok == 0 { ps2_mouse_init() }
-    init_default_files_and_buffers()
+    wm_init(w, h)
+    init_os_buffers()
 
     let mut list_len = net_r16be(40)
     let mut elen = net_r16be(42)
     let mut tlen = net_r16be(44)
+    let mut url_len = net_r16be(50)
     let mut http_len = 0
+    let mut out_len = 0
     let mut ping_ms = 0
     let mut cmd_len = 0
     let mut saved_ok = 0
+    let mut new_file_seq = 1
 
     for ri in 0..48 { uefi_mem_w8(61440 + ri, 24 + ((ri * 19) % 60)) }
     if (drv & 32) != 0 {
@@ -352,78 +416,54 @@ fn main() -> i64 {
     }
 
     let mut theme = 0
-    let mut active_app = 0
+    build_wallpaper_cache(w, h, theme)
+
     let mut bpage = 0
-    let mut is_max = 0
-    let mut mx = w / 2
-    let mut my = h / 2
-    let mut old_mx = mx
-    let mut old_my = my
+    let mut url_foc = 0
+    let mut show_launch = 0
+    let mut show_cc = 0
+
+    let mut mx = w / 2  let mut my = h / 2
+    let mut old_mx = mx  let mut old_my = my
     let mut prev_btn = 0
-    let mut drag = 0
-    let mut drag_ox = 0
-    let mut drag_oy = 0
+    let mut drag_mode = 0
+    let mut drag_id = -1
+    let mut drag_ox = 0  let mut drag_oy = 0
 
-    let mut ww = 900
-    let mut wh = 580
-    if ww > w - 80 { ww = w - 80 }
-    if wh > h - 134 { wh = h - 134 }
-    let mut wx = (w - ww) / 2
-    let mut wy = 50
+    let mut cval = 0  let mut cacc = 0  let mut cop = 0  let mut cfresh = 1
+    let mut p3x = 360  let mut p3y = 360  let mut p3ang = 38
 
-    let mut cval = 0
-    let mut cacc = 0
-    let mut cop = 0
-    let mut cfresh = 1
-
-    let mut tick = 0
-    let mut last_sec = -1
-    let mut ui_dirty = 1
-    let mut prev_hov = -1
-    let mut ps2_cyc = 0
-    let mut ps2_b0 = 0
-    let mut ps2_b1 = 0
+    let mut tick = 0  let mut last_sec = -1  let mut ui_dirty = 1  let mut prev_di = -1
+    let mut ps2_cyc = 0  let mut ps2_b0 = 0  let mut ps2_b1 = 0
 
     while true {
         let mut btn = prev_btn
         let mut moved = 0
 
-        // 1. Zero-Grab 1:1 Absolute Pointer (QEMU/VMware VMMouse) -> highest priority!
         if vmm_ok == 1 {
             if uefi_vmmouse_poll() == 2 {
-                let nx = uefi_mouse_dx()
-                let ny = uefi_mouse_dy()
-                btn = uefi_mouse_btn()
+                let nx = uefi_mouse_dx()  let ny = uefi_mouse_dy()  btn = uefi_mouse_btn()
                 if nx != mx || ny != my { mx = nx  my = ny  moved = 1 }
             }
         } else {
-            // 2. Real PC UEFI AbsolutePointer / SimplePointer
             let mp = uefi_mouse_poll()
             if mp == 2 {
-                let nx = uefi_mouse_dx()
-                let ny = uefi_mouse_dy()
-                btn = uefi_mouse_btn()
+                let nx = uefi_mouse_dx()  let ny = uefi_mouse_dy()  btn = uefi_mouse_btn()
                 if nx != mx || ny != my { mx = nx  my = ny  moved = 1 }
             } else if mp == 1 {
-                let dx = uefi_mouse_dx()
-                let dy = uefi_mouse_dy()
-                btn = uefi_mouse_btn()
+                let dx = uefi_mouse_dx()  let dy = uefi_mouse_dy()  btn = uefi_mouse_btn()
                 if dx != 0 || dy != 0 {
-                    let sx = if dx >= 1024 || dx <= -1024 { dx / 1024 } else if dx > 32 || dx < -32 { dx / 4 } else { dx }
-                    let sy = if dy >= 1024 || dy <= -1024 { dy / 1024 } else if dy > 32 || dy < -32 { dy / 4 } else { dy }
+                    let sx = if dx >= 1024 || dx <= -1024 { dx / 1024 } else { dx }
+                    let sy = if dy >= 1024 || dy <= -1024 { dy / 1024 } else { dy }
                     mx += sx  my += sy  moved = 1
                 }
             }
-            // 3. Bare-Metal 8042 PS/2 AUX fallback (never touches keyboard!)
-            let mut ps2_guard = 0
-            while (port_in8(100) & 33) == 33 && ps2_guard < 64 {
-                let b = port_in8(96)
-                ps2_guard += 1
-                if ps2_cyc == 0 {
-                    if (b & 8) != 0 { ps2_b0 = b  ps2_cyc = 1 }
-                } else if ps2_cyc == 1 {
-                    ps2_b1 = b  ps2_cyc = 2
-                } else {
+            let mut g = 0
+            while (port_in8(100) & 33) == 33 && g < 64 {
+                let b = port_in8(96)  g += 1
+                if ps2_cyc == 0 { if (b & 8) != 0 { ps2_b0 = b  ps2_cyc = 1 } }
+                else if ps2_cyc == 1 { ps2_b1 = b  ps2_cyc = 2 }
+                else {
                     ps2_cyc = 0
                     let dx = if (ps2_b0 & 16) != 0 { ps2_b1 - 256 } else { ps2_b1 }
                     let dy = if (ps2_b0 & 32) != 0 { b - 256 } else { b }
@@ -431,201 +471,288 @@ fn main() -> i64 {
                 }
             }
         }
-
         if mx < 0 { mx = 0 } if mx > w - 4 { mx = w - 4 }
         if my < 0 { my = 0 } if my > h - 4 { my = h - 4 }
 
         let click = (btn & 1) != 0 && (prev_btn & 1) == 0
-        if (btn & 1) == 0 { drag = 0 }
-        if drag == 1 && moved == 1 {
-            wx = mx - drag_ox
-            wy = my - drag_oy
-            if wy < 38 { wy = 38 }
-            if wy > h - 124 { wy = h - 124 }
-            if wx < 0 { wx = 0 }
-            if wx > w - 120 { wx = w - 120 }
+        if (btn & 1) == 0 { drag_mode = 0  drag_id = -1 }
+
+        if drag_mode == 1 && drag_id >= 0 && moved == 1 {
+            let mut nx = mx - drag_ox  let mut ny = my - drag_oy
+            if ny < 36 { ny = 36 } if ny > h - 110 { ny = h - 110 }
+            if nx < 0 { nx = 0 } if nx > w - 120 { nx = w - 120 }
+            wm_set_geom(drag_id, nx, ny, wm_w(drag_id), wm_h(drag_id))
+            ui_dirty = 1
+        } else if drag_mode == 2 && drag_id >= 0 && moved == 1 {
+            let wx = wm_x(drag_id)  let wy = wm_y(drag_id)
+            let mut nw = mx - wx + 8  let mut nh = my - wy + 8
+            if nw < wm_minw(drag_id) { nw = wm_minw(drag_id) }
+            if nh < wm_minh(drag_id) { nh = wm_minh(drag_id) }
+            if wx + nw > w - 8 { nw = w - 8 - wx }
+            if wy + nh > h - 82 { nh = h - 82 - wy }
+            wm_set_geom(drag_id, wx, wy, nw, nh)
             ui_dirty = 1
         }
 
         if click {
-            let di = dock_hover_idx(w, h, mx, my)
-            if di == 7 {
-                uefi_shutdown()
-            } else if di >= 0 && di < 7 {
-                active_app = di
-                is_max = 0
-                if active_app == 2 { list_len = uefi_fs_list(16384, 4096) }
-                if active_app == 5 { ww = 348  wh = 420 } else { ww = 900  wh = 580  if ww > w - 80 { ww = w - 80 } if wh > h - 134 { wh = h - 134 } }
-                wx = (w - ww) / 2  wy = 50
-                ui_dirty = 1
-            } else if my >= wy && my <= wy + 44 && mx >= wx && mx <= wx + ww {
-                // Traffic light buttons: Red=cycle/home, Green=Maximize/Restore, else drag!
-                if mx >= wx + 12 && mx <= wx + 32 {
-                    active_app = if active_app == 0 { 1 } else { 0 }
-                    ui_dirty = 1
-                } else if mx >= wx + 52 && mx <= wx + 72 && active_app != 5 {
-                    if is_max == 0 {
-                        is_max = 1  wx = 18  wy = 42  ww = w - 36  wh = h - 126
+            let mut handled = 0
+            if my <= 34 {
+                if mx <= 130 { show_launch = 1 - show_launch  show_cc = 0  handled = 1  ui_dirty = 1 }
+                else if mx >= w - 300 { show_cc = 1 - show_cc  show_launch = 0  handled = 1  ui_dirty = 1 }
+            }
+            if handled == 0 && show_launch == 1 {
+                if mx >= 10 && mx <= 256 && my >= 42 && my <= 396 {
+                    let row = (my - 80) / 38
+                    if row >= 0 && row < 8 {
+                        wm_open_or_focus(row)
+                        if row == 2 { list_len = uefi_fs_list(16384, 4096) }
+                    }
+                    show_launch = 0  handled = 1  ui_dirty = 1
+                } else { show_launch = 0  ui_dirty = 1 }
+            }
+            if handled == 0 && show_cc == 1 {
+                let cx = w - 300
+                if mx >= cx && mx <= w - 10 && my >= 42 && my <= 306 {
+                    if my >= 162 && my <= 208 && mx >= cx + 16 {
+                        let ti = (mx - (cx + 16)) / 66
+                        if ti >= 0 && ti < 4 { theme = ti  build_wallpaper_cache(w, h, theme) }
+                    } else if my >= 238 && my <= 276 {
+                        if mx >= cx + 16 && mx <= cx + 138 { uefi_reboot() }
+                        if mx >= cx + 150 && mx <= cx + 274 { uefi_shutdown() }
+                    }
+                    show_cc = 0  handled = 1  ui_dirty = 1
+                } else { show_cc = 0  ui_dirty = 1 }
+            }
+
+            if handled == 0 {
+                let di = dock_hover_idx(w, h, mx, my)
+                if di == 8 { uefi_shutdown() }
+                else if di >= 0 && di < 8 {
+                    if wm_open_st(di) == 1 && wm_min_st(di) == 0 && wm_top_visible() == di {
+                        wm_minimize(di)
                     } else {
-                        is_max = 0  ww = 900  wh = 580  if ww > w - 80 { ww = w - 80 } if wh > h - 134 { wh = h - 134 }
-                        wx = (w - ww) / 2  wy = 50
+                        wm_open_or_focus(di)
+                        if di == 2 { list_len = uefi_fs_list(16384, 4096) }
                     }
-                    ui_dirty = 1
-                } else {
-                    drag = 1
-                    drag_ox = mx - wx
-                    drag_oy = my - wy
+                    url_foc = 0  handled = 1  ui_dirty = 1
                 }
-            } else if active_app == 0 {
-                // Browser Fetch! button or Tabs (exact match with os_apps.pnk!)
-                if my >= wy + 52 && my <= wy + 88 && mx >= wx + ww - 124 && mx <= wx + ww - 20 {
-                    let mut hp = 4352
-                    hp = ram_p(hp, 13845248793784878, 7)
-                    hp = ram_p(hp, 50, 1)
-                    let hl = net_http_get(167772674, 18080, 4352, 8, 49152, 4096)
-                    if hl > 0 { http_len = hl }
-                    bpage = 1
+            }
+
+            if handled == 0 {
+                let hid = wm_hit_test(mx, my)
+                if hid >= 0 {
+                    let was_top = if hid == wm_top_visible() { 1 } else { 0 }
+                    wm_focus(hid)
+                    url_foc = 0
                     ui_dirty = 1
-                } else if my >= wy + 98 && my <= wy + 130 && mx >= wx + 20 {
-                    let rel = mx - (wx + 20)
-                    let ti = rel / 128
-                    if ti >= 0 && ti < 5 && (rel % 128) <= 118 { bpage = ti  ui_dirty = 1 }
-                }
-            } else if active_app == 2 {
-                if my >= wy + 60 && my <= wy + 88 && mx >= wx + ww - 120 && mx <= wx + ww - 30 {
-                    list_len = uefi_fs_list(16384, 4096)
-                    ui_dirty = 1
-                } else if my >= wy + 106 && mx >= wx + 20 && mx <= wx + ww - 20 {
-                    let rel = my - (wy + 106)
-                    let target_row = rel / 40
-                    if (rel % 40) <= 34 {
-                        let mut r = 0
-                        let mut p = 0
-                        while p < list_len {
-                            let st_p = p
-                            while p < list_len && uefi_mem_r8(16384 + p) != 10 { p += 1 }
-                            let fl = p - st_p
-                            if fl > 0 && !(fl == 1 && uefi_mem_r8(16384 + st_p) == 46) &&
-                               !(fl == 2 && uefi_mem_r8(16384 + st_p) == 46 && uefi_mem_r8(16384 + st_p + 1) == 46) {
-                                if r == target_row {
-                                    for fi in 0..fl { uefi_mem_w8(29000 + fi, uefi_mem_r8(16384 + st_p + fi)) }
-                                    uefi_mem_w8(29000 + fl, 0)
-                                    let rn = uefi_fs_read(29000, 20480, 8192)
-                                    if rn >= 0 { elen = rn  saved_ok = 0  active_app = 3 }
-                                    break
+                    let wx = wm_x(hid)  let wy = wm_y(hid)  let ww = wm_w(hid)  let wh = wm_h(hid)
+                    if wm_in_resize_grip(hid, mx, my) == 1 {
+                        drag_mode = 2  drag_id = hid
+                    } else if my >= wy && my <= wy + 42 {
+                        if mx >= wx + 12 && mx <= wx + 32 { wm_close(hid) }
+                        else if mx >= wx + 32 && mx <= wx + 52 { wm_minimize(hid) }
+                        else if mx >= wx + 52 && mx <= wx + 72 { wm_toggle_max(hid, w, h) }
+                        else { drag_mode = 1  drag_id = hid  drag_ox = mx - wx  drag_oy = my - wy }
+                    } else if was_top == 1 {
+                        if hid == 0 {
+                            if my >= wy + 52 && my <= wy + 86 {
+                                if mx >= wx + ww - 108 && mx <= wx + ww - 16 {
+                                    let hl = fetch_url_buf(url_len)
+                                    if hl > 0 { http_len = hl }
+                                    bpage = 1
+                                } else if mx >= wx + 16 && mx <= wx + ww - 118 {
+                                    url_foc = 1
                                 }
-                                r += 1
+                            } else if my >= wy + 94 && my <= wy + 124 && mx >= wx + 16 {
+                                let tw = if ww < 620 { (ww - 48) / 5 } else { 110 }
+                                let ti = (mx - (wx + 16)) / (tw + 8)
+                                if ti >= 0 && ti < 5 { bpage = ti }
                             }
-                            p += 1
+                        } else if hid == 2 {
+                            let nfx = wx + ww - 208  let rfx = wx + ww - 108
+                            if my >= wy + 57 && my <= wy + 85 {
+                                if mx >= nfx && mx <= nfx + 92 {
+                                    uefi_mem_w8(29000, 78) uefi_mem_w8(29001, 69) uefi_mem_w8(29002, 87)
+                                    uefi_mem_w8(29003, 48 + (new_file_seq % 10))
+                                    uefi_mem_w8(29004, 46) uefi_mem_w8(29005, 80) uefi_mem_w8(29006, 78) uefi_mem_w8(29007, 75) uefi_mem_w8(29008, 0)
+                                    new_file_seq += 1
+                                    let mut ep = 20480
+                                    ep = ram_p(ep, 28831533177596270, 7)
+                                    ep = ram_p(ep, 11304217243164777, 7)
+                                    ep = ram_p(ep, 15256962850234400, 7)
+                                    ep = ram_p(ep, 9042849185407096, 7)
+                                    ep = ram_p(ep, 9074407745069098, 7)
+                                    ep = ram_p(ep, 9062218324779040, 7)
+                                    ep = ram_p(ep, 31650994541849710, 7)
+                                    ep = ram_p(ep, 11296693403020399, 7)
+                                    ep = ram_p(ep, 9130848920751955, 7)
+                                    ep = ram_p(ep, 9074408974787116, 7)
+                                    ep = ram_p(ep, 9139316913610784, 7)
+                                    ep = ram_p(ep, 9132979325858414, 7)
+                                    ep = ram_p(ep, 138244947210, 5)
+                                    elen = ep - 20480
+                                    let _w = uefi_fs_write(29000, 20480, elen)
+                                    list_len = uefi_fs_list(16384, 4096)
+                                    saved_ok = 1
+                                    wm_open_or_focus(3)
+                                } else if mx >= rfx && mx <= rfx + 84 {
+                                    list_len = uefi_fs_list(16384, 4096)
+                                }
+                            } else if my >= wy + 100 && mx >= wx + 16 && mx <= wx + ww - 16 {
+                                let rel = my - (wy + 100)
+                                let trow = rel / 38
+                                if (rel % 38) <= 32 {
+                                    let mut r = 0  let mut p = 0
+                                    while p < list_len {
+                                        let st_p = p
+                                        while p < list_len && uefi_mem_r8(16384 + p) != 10 { p += 1 }
+                                        let fl = p - st_p
+                                        if fl > 0 && !(fl == 1 && uefi_mem_r8(16384 + st_p) == 46) &&
+                                           !(fl == 2 && uefi_mem_r8(16384 + st_p) == 46 && uefi_mem_r8(16384 + st_p + 1) == 46) {
+                                            if r == trow {
+                                                for fi in 0..fl { uefi_mem_w8(4352 + fi, uefi_mem_r8(16384 + st_p + fi)) }
+                                                uefi_mem_w8(4352 + fl, 0)
+                                                if mx >= wx + ww - 72 {
+                                                    let _d = uefi_fs_delete(4352)
+                                                    list_len = uefi_fs_list(16384, 4096)
+                                                } else {
+                                                    for fi in 0..(fl + 1) { uefi_mem_w8(29000 + fi, uefi_mem_r8(4352 + fi)) }
+                                                    let rn = uefi_fs_read(29000, 20480, 8192)
+                                                    if rn >= 0 { elen = rn  saved_ok = 0  wm_open_or_focus(3) }
+                                                }
+                                                break
+                                            }
+                                            r += 1
+                                        }
+                                        p += 1
+                                    }
+                                }
+                            }
+                        } else if hid == 3 {
+                            if my >= wy + 52 && my <= wy + 84 {
+                                if mx >= wx + 16 && mx <= wx + 114 {
+                                    out_len = punk_interp_run(20480, elen)
+                                } else if mx >= wx + 122 && mx <= wx + 224 {
+                                    let wn = uefi_fs_write(29000, 20480, elen)
+                                    saved_ok = if wn >= 0 { 1 } else { 0 }
+                                    list_len = uefi_fs_list(16384, 4096)
+                                } else if mx >= wx + 232 && mx <= wx + 344 {
+                                    let mut dp = 29000
+                                    dp = ram_p(dp, 19216496759558222, 7)
+                                    dp = ram_p(dp, 75, 1)
+                                    uefi_mem_w8(dp, 0)
+                                    let rn = uefi_fs_read(29000, 20480, 8192)
+                                    if rn >= 0 { elen = rn  saved_ok = 0 }
+                                } else if mx >= wx + 352 && mx <= wx + 422 {
+                                    elen = 0  out_len = 0  saved_ok = 0
+                                }
+                            }
+                        } else if hid == 4 {
+                            let py = wy + 288
+                            if my >= py {
+                                let trow = (my - py) / 34
+                                let mut r = 0
+                                for id in 0..8 {
+                                    if wm_open_st(id) == 1 {
+                                        if r == trow {
+                                            if mx >= wx + ww - 76 { wm_close(id) }
+                                            else if mx >= wx + ww - 144 { wm_open_or_focus(id) }
+                                            break
+                                        }
+                                        r += 1
+                                    }
+                                }
+                            }
+                        } else if hid == 5 {
+                            let bw = (ww - 56) / 4  let bh = (wh - 156) / 4
+                            if my >= wy + 128 && mx >= wx + 16 {
+                                let cr = (my - (wy + 128)) / (bh + 8)
+                                let cc = (mx - (wx + 16)) / (bw + 8)
+                                if cr >= 0 && cr < 4 && cc >= 0 && cc < 4 {
+                                    let mut ch = 48
+                                    if cr == 0 && cc == 0 { ch = 55 } else if cr == 0 && cc == 1 { ch = 56 } else if cr == 0 && cc == 2 { ch = 57 } else if cr == 0 && cc == 3 { ch = 47 }
+                                    else if cr == 1 && cc == 0 { ch = 52 } else if cr == 1 && cc == 1 { ch = 53 } else if cr == 1 && cc == 2 { ch = 54 } else if cr == 1 && cc == 3 { ch = 42 }
+                                    else if cr == 2 && cc == 0 { ch = 49 } else if cr == 2 && cc == 1 { ch = 50 } else if cr == 2 && cc == 2 { ch = 51 } else if cr == 2 && cc == 3 { ch = 45 }
+                                    else if cr == 3 && cc == 0 { ch = 67 } else if cr == 3 && cc == 1 { ch = 48 } else if cr == 3 && cc == 2 { ch = 61 } else { ch = 43 }
+                                    if ch >= 48 && ch <= 57 { if cfresh == 1 { cval = ch - 48  cfresh = 0 } else { cval = cval * 10 + (ch - 48) } }
+                                    else if ch == 67 { cval = 0  cacc = 0  cop = 0  cfresh = 1 }
+                                    else if ch == 61 {
+                                        if cop == 43 { cval = cacc + cval }
+                                        else if cop == 45 { cval = cacc - cval }
+                                        else if cop == 42 { cval = cacc * cval }
+                                        else if cop == 47 && cval != 0 { cval = cacc / cval }
+                                        cop = 0  cfresh = 1
+                                    } else { cacc = cval  cop = ch  cfresh = 1 }
+                                }
+                            }
+                        } else if hid == 6 {
+                            let sw = (ww - 76) / 4
+                            if my >= wy + 190 && my <= wy + 292 && mx >= wx + 20 {
+                                let ti = (mx - (wx + 20)) / (sw + 12)
+                                if ti >= 0 && ti < 4 { theme = ti  build_wallpaper_cache(w, h, theme) }
+                            } else if my >= wy + 314 && my <= wy + 352 {
+                                if mx >= wx + 20 && mx <= wx + 168 { uefi_reboot() }
+                                if mx >= wx + 180 && mx <= wx + 328 { uefi_shutdown() }
+                            }
                         }
-                        ui_dirty = 1
                     }
-                }
-            } else if active_app == 3 {
-                if my >= wy + 54 && my <= wy + 86 {
-                    if mx >= wx + 20 && mx <= wx + 150 {
-                        let wn = uefi_fs_write(29000, 20480, elen)
-                        saved_ok = if wn >= 0 { 1 } else { 0 }
-                        list_len = uefi_fs_list(16384, 4096)
-                        ui_dirty = 1
-                    } else if mx >= wx + 160 && mx <= wx + 306 {
-                        let mut wp = 29000
-                        wp = ram_p(wp, 24564516822928709, 7)
-                        wp = ram_p(wp, 777279572, 4)
-                        uefi_mem_w8(wp, 0)
-                        let rn = uefi_fs_read(29000, 20480, 8192)
-                        if rn >= 0 { elen = rn  saved_ok = 0 }
-                        ui_dirty = 1
-                    } else if mx >= wx + 316 && mx <= wx + 394 {
-                        elen = 0  saved_ok = 0  ui_dirty = 1
-                    }
-                }
-            } else if active_app == 5 {
-                let bw = (ww - 64) / 4
-                if my >= wy + 140 && mx >= wx + 20 {
-                    let cr = (my - (wy + 140)) / 64
-                    let cc = (mx - (wx + 20)) / (bw + 8)
-                    if cr >= 0 && cr < 4 && cc >= 0 && cc < 4 {
-                        let mut ch = 48
-                        if cr == 0 && cc == 0 { ch = 55 } else if cr == 0 && cc == 1 { ch = 56 } else if cr == 0 && cc == 2 { ch = 57 } else if cr == 0 && cc == 3 { ch = 47 }
-                        else if cr == 1 && cc == 0 { ch = 52 } else if cr == 1 && cc == 1 { ch = 53 } else if cr == 1 && cc == 2 { ch = 54 } else if cr == 1 && cc == 3 { ch = 42 }
-                        else if cr == 2 && cc == 0 { ch = 49 } else if cr == 2 && cc == 1 { ch = 50 } else if cr == 2 && cc == 2 { ch = 51 } else if cr == 2 && cc == 3 { ch = 45 }
-                        else if cr == 3 && cc == 0 { ch = 67 } else if cr == 3 && cc == 1 { ch = 48 } else if cr == 3 && cc == 2 { ch = 61 } else { ch = 43 }
-                        if ch >= 48 && ch <= 57 {
-                            if cfresh == 1 { cval = ch - 48  cfresh = 0 } else { cval = cval * 10 + (ch - 48) }
-                        } else if ch == 67 {
-                            cval = 0  cacc = 0  cop = 0  cfresh = 1
-                        } else if ch == 61 {
-                            if cop == 43 { cval = cacc + cval }
-                            else if cop == 45 { cval = cacc - cval }
-                            else if cop == 42 { cval = cacc * cval }
-                            else if cop == 47 && cval != 0 { cval = cacc / cval }
-                            cop = 0  cfresh = 1
-                        } else {
-                            cacc = cval  cop = ch  cfresh = 1
-                        }
-                        ui_dirty = 1
-                    }
-                }
-            } else if active_app == 6 {
-                let sw = (ww - 84) / 4
-                if my >= wy + 208 && my <= wy + 316 && mx >= wx + 24 {
-                    let ti = (mx - (wx + 24)) / (sw + 12)
-                    if ti >= 0 && ti < 4 { theme = ti  ui_dirty = 1 }
-                } else if my >= wy + 344 && my <= wy + 384 {
-                    if mx >= wx + 24 && mx <= wx + 184 { uefi_reboot() }
-                    if mx >= wx + 200 && mx <= wx + 360 { uefi_shutdown() }
                 }
             }
         }
         prev_btn = btn
 
-        // Keyboard input
         let k = uefi_read_key()
         if k != 0 {
             let scan = k & 65535
             let uni = (k >> 16) & 65535
-            if scan == 23 { uefi_shutdown() }
-            else if scan >= 11 && scan <= 17 {
-                active_app = scan - 11
-                is_max = 0
-                if active_app == 2 { list_len = uefi_fs_list(16384, 4096) }
-                if active_app == 5 { ww = 348  wh = 420 } else { ww = 900  wh = 580  if ww > w - 80 { ww = w - 80 } if wh > h - 134 { wh = h - 134 } }
-                wx = (w - ww) / 2  wy = 50
-                ui_dirty = 1
-            } else if active_app == 1 {
+            let top = wm_top_visible()
+            if scan == 23 {
+                if show_launch == 1 || show_cc == 1 { show_launch = 0  show_cc = 0  ui_dirty = 1 }
+                else { uefi_shutdown() }
+            } else if scan >= 11 && scan <= 18 {
+                wm_open_or_focus(scan - 11)
+                if (scan - 11) == 2 { list_len = uefi_fs_list(16384, 4096) }
+                url_foc = 0  ui_dirty = 1
+            } else if top == 0 && url_foc == 1 {
                 if uni == 13 {
-                    tlen = exec_term_cmd(tlen, cmd_len, drv)
-                    if cmd_eq4(116, 104, 101, 109, cmd_len) == 1 { theme = (theme + 1) % 4 }
-                    cmd_len = 0
-                } else if uni == 8 && cmd_len > 0 {
-                    cmd_len -= 1
-                } else if uni >= 32 && uni <= 126 && cmd_len < 60 {
-                    uefi_mem_w8(41000 + cmd_len, uni)
-                    cmd_len += 1
-                }
+                    let hl = fetch_url_buf(url_len)
+                    if hl > 0 { http_len = hl }
+                    bpage = 1  url_foc = 0
+                } else if uni == 8 && url_len > 0 { url_len -= 1 }
+                else if uni >= 32 && uni <= 126 && url_len < 120 { uefi_mem_w8(6144 + url_len, uni)  url_len += 1 }
+                net_w16be(50, url_len)
                 ui_dirty = 1
-            } else if active_app == 3 {
+            } else if top == 1 {
+                if uni == 13 {
+                    let kw = cmd_word_hash(cmd_len)
+                    tlen = exec_term_cmd(tlen, cmd_len, drv)
+                    list_len = net_r16be(40)
+                    elen = net_r16be(42)
+                    if kw == 248859178 { theme = (theme + 1) % 4  build_wallpaper_cache(w, h, theme) }
+                    cmd_len = 0
+                } else if uni == 8 && cmd_len > 0 { cmd_len -= 1 }
+                else if uni >= 32 && uni <= 126 && cmd_len < 60 { uefi_mem_w8(41000 + cmd_len, uni)  cmd_len += 1 }
+                ui_dirty = 1
+            } else if top == 3 {
                 if uni == 13 && elen < 8000 { uefi_mem_w8(20480 + elen, 10)  elen += 1  saved_ok = 0 }
                 else if uni == 8 && elen > 0 { elen -= 1  saved_ok = 0 }
                 else if uni >= 32 && uni <= 126 && elen < 8000 { uefi_mem_w8(20480 + elen, uni)  elen += 1  saved_ok = 0 }
                 ui_dirty = 1
-            } else if uni >= 49 && uni <= 55 {
-                active_app = uni - 49
-                is_max = 0
-                if active_app == 2 { list_len = uefi_fs_list(16384, 4096) }
-                if active_app == 5 { ww = 348  wh = 420 } else { ww = 900  wh = 580  if ww > w - 80 { ww = w - 80 } if wh > h - 134 { wh = h - 134 } }
-                wx = (w - ww) / 2  wy = 50
+            } else if top == 7 {
+                let mut nx = p3x  let mut ny = p3y
+                if uni == 119 || uni == 87 || scan == 1 { nx += r3d_cos(p3ang) / 4  ny += r3d_sin(p3ang) / 4 }
+                else if uni == 115 || uni == 83 || scan == 2 { nx -= r3d_cos(p3ang) / 4  ny -= r3d_sin(p3ang) / 4 }
+                else if uni == 97 || uni == 65 || scan == 4 { p3ang = (p3ang - 10 + 360) % 360 }
+                else if uni == 100 || uni == 68 || scan == 3 { p3ang = (p3ang + 10) % 360 }
+                if r3d_map(nx / 256, ny / 256) == 0 { p3x = nx  p3y = ny }
                 ui_dirty = 1
             } else if uni == 116 || uni == 84 {
-                theme = (theme + 1) % 4
-                ui_dirty = 1
+                theme = (theme + 1) % 4  build_wallpaper_cache(w, h, theme)  ui_dirty = 1
             }
         }
 
-        // Trigger UI re-render ONLY if hover target changed or RTC second ticked!
-        let cur_hov = compute_hover_sig(w, h, wx, wy, ww, wh, active_app, mx, my)
-        if cur_hov != prev_hov { prev_hov = cur_hov  ui_dirty = 1 }
+        let cur_di = dock_hover_idx(w, h, mx, my)
+        if cur_di != prev_di { prev_di = cur_di  ui_dirty = 1 }
 
         tick += 1
         if (tick % 32) == 0 {
@@ -638,24 +765,32 @@ fn main() -> i64 {
         }
 
         if ui_dirty == 1 {
-            // Render clean scene (NO cursor) into RAM backbuffer, blit once, then overlay crisp VRAM cursor!
-            draw_wallpaper(w, h, theme)
-            draw_topbar(w, theme, active_app, drv, vmm_ok)
-            if active_app == 0 { draw_app_browser(wx, wy, ww, wh, theme, bpage, drv, http_len, ping_ms, mx, my) }
-            else if active_app == 1 { draw_app_terminal(wx, wy, ww, wh, theme, tlen, cmd_len, mx, my) }
-            else if active_app == 2 { draw_app_files(wx, wy, ww, wh, theme, list_len, mx, my) }
-            else if active_app == 3 { draw_app_editor(wx, wy, ww, wh, theme, elen, saved_ok, mx, my) }
-            else if active_app == 4 { draw_app_monitor(wx, wy, ww, wh, theme, w, h, drv, tick / 32, mx, my) }
-            else if active_app == 5 { draw_app_calc(wx, wy, ww, wh, theme, cval, cop, mx, my) }
-            else { draw_app_settings(wx, wy, ww, wh, theme, mx, my) }
-            let hov_di = dock_hover_idx(w, h, mx, my)
-            draw_dock(w, h, theme, active_app, hov_di)
+            uefi_restore_bg()
+            let top_id = wm_top_visible()
+            for rank in 0..8 {
+                let id = wm_z_at(rank)
+                if wm_open_st(id) == 1 && wm_min_st(id) == 0 {
+                    let wx = wm_x(id)  let wy = wm_y(id)  let ww = wm_w(id)  let wh = wm_h(id)
+                    let foc = if id == top_id { 1 } else { 0 }
+                    if id == 0 { draw_app_browser(wx, wy, ww, wh, theme, foc, bpage, drv, http_len, ping_ms, url_len, url_foc, mx, my) }
+                    else if id == 1 { draw_app_terminal(wx, wy, ww, wh, theme, foc, tlen, cmd_len, mx, my) }
+                    else if id == 2 { draw_app_files(wx, wy, ww, wh, theme, foc, list_len, mx, my) }
+                    else if id == 3 { draw_app_editor(wx, wy, ww, wh, theme, foc, elen, out_len, saved_ok, mx, my) }
+                    else if id == 4 { draw_app_monitor(wx, wy, ww, wh, theme, foc, w, h, drv, tick / 32, mx, my) }
+                    else if id == 5 { draw_app_calc(wx, wy, ww, wh, theme, foc, cval, cop, mx, my) }
+                    else if id == 6 { draw_app_settings(wx, wy, ww, wh, theme, foc, mx, my) }
+                    else { draw_app_3d(wx, wy, ww, wh, theme, foc, p3x, p3y, p3ang, mx, my) }
+                }
+            }
+            draw_topbar(w, theme, top_id, drv, vmm_ok, show_launch, show_cc)
+            draw_dock(w, h, theme, top_id, cur_di)
+            if show_launch == 1 { draw_launcher(theme, mx, my) }
+            if show_cc == 1 { draw_control_center(w, theme, drv, vmm_ok, mx, my) }
             uefi_present()
             draw_cursor_vram(mx, my)
             old_mx = mx  old_my = my
             ui_dirty = 0
         } else if moved == 1 {
-            // ULTRA-FAST 0.02 ms DIRECT-VRAM CURSOR UPDATE — ZERO SCENE REDRAW!
             uefi_present_rect(old_mx - 2, old_my - 2, 28, 28)
             draw_cursor_vram(mx, my)
             old_mx = mx  old_my = my

@@ -1,0 +1,428 @@
+// ============================================================================
+// os_interp.pnk — punkOS 0.5 Built-in Bare-Metal `punk` Script Interpreter
+// Executes `.pnk` source directly from FAT32 / punkEdit RAM with zero external
+// tools! Supports: let/let mut, arithmetic (+ - * / % & | ^), comparisons,
+// if/else, while, for i in a..b & a..=b, print_i64(), println("...{}", x)!
+// RAM map:
+//   8192 .. 9727  : 64 variable slots (each 16B: 8B hash + 8B i64 value)
+//   9728 .. 9791  : interpreter state (pos, len, out_len, nvars, steps, err)
+//   10240 .. 12287: live stdout output buffer (2 KB)
+// ============================================================================
+
+fn ir64(off: i64) -> i64 {
+    let mut v = 0
+    for i in 0..8 { v = (v << 8) | uefi_mem_r8(off + i) }
+    return v
+}
+fn iw64(off: i64, val: i64) -> void {
+    for i in 0..8 { uefi_mem_w8(off + i, (val >> ((7 - i) * 8)) & 255) }
+}
+
+fn ip_pos() -> i64 { return ir64(9728) }
+fn ip_set_pos(p: i64) -> void { iw64(9728, p) }
+fn ip_len() -> i64 { return ir64(9736) }
+fn ip_src() -> i64 { return ir64(9744) }
+fn ip_out_len() -> i64 { return ir64(9752) }
+fn ip_steps() -> i64 { return ir64(9768) }
+
+fn ip_out_ch(ch: i64) -> void {
+    let ol = ir64(9752)
+    if ol < 2000 {
+        uefi_mem_w8(10240 + ol, ch)
+        iw64(9752, ol + 1)
+    }
+}
+
+fn ip_out_int(val: i64) -> void {
+    let mut n = val
+    if n < 0 { ip_out_ch(45)  n = 0 - n }
+    if n == 0 { ip_out_ch(48)  return }
+    let mut d = 1
+    while d <= n / 10 { d *= 10 }
+    while d > 0 { ip_out_ch(48 + (n / d) % 10)  d /= 10 }
+}
+
+fn ip_var_get(h: i64) -> i64 {
+    let nv = ir64(9760)
+    for i in 0..nv {
+        if ir64(8192 + i * 16) == h { return ir64(8192 + i * 16 + 8) }
+    }
+    return 0
+}
+
+fn ip_var_set(h: i64, val: i64) -> void {
+    let nv = ir64(9760)
+    for i in 0..nv {
+        if ir64(8192 + i * 16) == h { iw64(8192 + i * 16 + 8, val)  return }
+    }
+    if nv < 64 {
+        iw64(8192 + nv * 16, h)
+        iw64(8192 + nv * 16 + 8, val)
+        iw64(9760, nv + 1)
+    }
+}
+
+fn ip_ch(p: i64) -> i64 {
+    if p < 0 || p >= ip_len() { return 0 }
+    return uefi_mem_r8(ip_src() + p)
+}
+
+fn ip_is_id(c: i64) -> i64 {
+    if (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 95 { return 1 }
+    return 0
+}
+
+fn ip_skip_ws() -> void {
+    let n = ip_len()
+    let mut p = ip_pos()
+    while p < n {
+        let c = ip_ch(p)
+        if c == 32 || c == 9 || c == 10 || c == 13 || c == 59 {
+            p += 1
+        } else if c == 47 && p + 1 < n && ip_ch(p + 1) == 47 {
+            p += 2
+            while p < n && ip_ch(p) != 10 { p += 1 }
+        } else {
+            break
+        }
+    }
+    ip_set_pos(p)
+}
+
+fn ip_read_ident() -> i64 {
+    ip_skip_ws()
+    let n = ip_len()
+    let mut p = ip_pos()
+    let mut h = 17
+    let mut any = 0
+    while p < n && ip_is_id(ip_ch(p)) == 1 {
+        h = (h * 131 + ip_ch(p)) % 1000000007
+        p += 1
+        any = 1
+    }
+    ip_set_pos(p)
+    return if any == 1 { h } else { 0 }
+}
+
+fn ip_skip_block() -> void {
+    ip_skip_ws()
+    if ip_ch(ip_pos()) != 123 { return }
+    let mut p = ip_pos() + 1
+    let mut depth = 1
+    let n = ip_len()
+    while p < n && depth > 0 {
+        let c = ip_ch(p)
+        if c == 34 {
+            p += 1
+            while p < n && ip_ch(p) != 34 { p += 1 }
+        } else if c == 123 { depth += 1 }
+        else if c == 125 { depth -= 1 }
+        p += 1
+    }
+    ip_set_pos(p)
+}
+
+// Forward-clean recursive expression evaluator: primary -> mul -> add -> cmp -> expr
+fn ip_eval_primary() -> i64 {
+    ip_skip_ws()
+    let p = ip_pos()
+    let c = ip_ch(p)
+    if c == 45 { // unary '-'
+        ip_set_pos(p + 1)
+        return 0 - ip_eval_primary()
+    }
+    if c == 40 { // '(' expr ')'
+        ip_set_pos(p + 1)
+        let v = ip_eval_cmp()
+        ip_skip_ws()
+        if ip_ch(ip_pos()) == 41 { ip_set_pos(ip_pos() + 1) }
+        return v
+    }
+    if c >= 48 && c <= 57 { // integer literal
+        let mut q = p
+        let mut v = 0
+        while q < ip_len() && ip_ch(q) >= 48 && ip_ch(q) <= 57 {
+            v = v * 10 + (ip_ch(q) - 48)
+            q += 1
+        }
+        ip_set_pos(q)
+        return v
+    }
+    let h = ip_read_ident()
+    if h == 269248960 { return 1 }  // "true"
+    if h == 110244588 { return 0 }  // "false"
+    // `if cond { a } else { b }` expression!
+    if h == 305594 { // "if"
+        let cond = ip_eval_cmp()
+        ip_skip_ws()
+        let mut res = 0
+        if cond != 0 {
+            if ip_ch(ip_pos()) == 123 { ip_set_pos(ip_pos() + 1) }
+            res = ip_eval_cmp()
+            ip_skip_ws()
+            if ip_ch(ip_pos()) == 125 { ip_set_pos(ip_pos() + 1) }
+            let sv = ip_pos()
+            if ip_read_ident() == 235424367 { ip_skip_block() } else { ip_set_pos(sv) }
+        } else {
+            ip_skip_block()
+            let sv = ip_pos()
+            if ip_read_ident() == 235424367 {
+                ip_skip_ws()
+                if ip_ch(ip_pos()) == 123 { ip_set_pos(ip_pos() + 1) }
+                res = ip_eval_cmp()
+                ip_skip_ws()
+                if ip_ch(ip_pos()) == 125 { ip_set_pos(ip_pos() + 1) }
+            } else { ip_set_pos(sv) }
+        }
+        return res
+    }
+    return ip_var_get(h)
+}
+
+fn ip_eval_mul() -> i64 {
+    let mut v = ip_eval_primary()
+    while true {
+        ip_skip_ws()
+        let c = ip_ch(ip_pos())
+        if c == 42 { ip_set_pos(ip_pos() + 1)  v = v * ip_eval_primary() }
+        else if c == 47 && ip_ch(ip_pos() + 1) != 47 {
+            ip_set_pos(ip_pos() + 1)
+            let d = ip_eval_primary()
+            if d != 0 { v = v / d }
+        } else if c == 37 {
+            ip_set_pos(ip_pos() + 1)
+            let d = ip_eval_primary()
+            if d != 0 { v = v % d }
+        } else { break }
+    }
+    return v
+}
+
+fn ip_eval_add() -> i64 {
+    let mut v = ip_eval_mul()
+    while true {
+        ip_skip_ws()
+        let c = ip_ch(ip_pos())
+        if c == 43 && ip_ch(ip_pos() + 1) != 61 { ip_set_pos(ip_pos() + 1)  v = v + ip_eval_mul() }
+        else if c == 45 && ip_ch(ip_pos() + 1) != 61 && ip_ch(ip_pos() + 1) != 62 { ip_set_pos(ip_pos() + 1)  v = v - ip_eval_mul() }
+        else if c == 38 && ip_ch(ip_pos() + 1) != 38 { ip_set_pos(ip_pos() + 1)  v = v & ip_eval_mul() }
+        else if c == 124 && ip_ch(ip_pos() + 1) != 124 { ip_set_pos(ip_pos() + 1)  v = v | ip_eval_mul() }
+        else if c == 94 { ip_set_pos(ip_pos() + 1)  v = v ^ ip_eval_mul() }
+        else { break }
+    }
+    return v
+}
+
+fn ip_eval_cmp() -> i64 {
+    let mut v = ip_eval_add()
+    ip_skip_ws()
+    let p = ip_pos()
+    let c0 = ip_ch(p)
+    let c1 = ip_ch(p + 1)
+    if c0 == 61 && c1 == 61 { ip_set_pos(p + 2)  return if v == ip_eval_add() { 1 } else { 0 } }
+    if c0 == 33 && c1 == 61 { ip_set_pos(p + 2)  return if v != ip_eval_add() { 1 } else { 0 } }
+    if c0 == 60 && c1 == 61 { ip_set_pos(p + 2)  return if v <= ip_eval_add() { 1 } else { 0 } }
+    if c0 == 62 && c1 == 61 { ip_set_pos(p + 2)  return if v >= ip_eval_add() { 1 } else { 0 } }
+    if c0 == 60 { ip_set_pos(p + 1)  return if v < ip_eval_add() { 1 } else { 0 } }
+    if c0 == 62 { ip_set_pos(p + 1)  return if v > ip_eval_add() { 1 } else { 0 } }
+    return v
+}
+
+// Execute a `{ ... }` block of punk statements!
+fn ip_exec_block() -> void {
+    ip_skip_ws()
+    if ip_ch(ip_pos()) != 123 { return }
+    ip_set_pos(ip_pos() + 1)
+    let n = ip_len()
+    while ip_pos() < n {
+        let st = ip_steps()
+        if st > 80000 { return }
+        iw64(9768, st + 1)
+        ip_skip_ws()
+        if ip_pos() >= n { return }
+        if ip_ch(ip_pos()) == 125 { ip_set_pos(ip_pos() + 1)  return }
+
+        let kw = ip_read_ident()
+        if kw == 0 { ip_set_pos(ip_pos() + 1)  continue }
+
+        // let [mut] name = expr
+        if kw == 40084282 { // "let"
+            let sv = ip_pos()
+            let mut nm = ip_read_ident()
+            if nm == 40103539 { nm = ip_read_ident() } // skip "mut"
+            ip_skip_ws()
+            if ip_ch(ip_pos()) == 61 {
+                ip_set_pos(ip_pos() + 1)
+                let val = ip_eval_cmp()
+                ip_var_set(nm, val)
+            }
+        } else if kw == 591934041 { // "return"
+            let _rv = ip_eval_cmp()
+            // Skip to end of block cleanly
+            while ip_pos() < n && ip_ch(ip_pos()) != 125 { ip_set_pos(ip_pos() + 1) }
+            if ip_ch(ip_pos()) == 125 { ip_set_pos(ip_pos() + 1) }
+            return
+        } else if kw == 305594 { // "if"
+            let cond = ip_eval_cmp()
+            if cond != 0 {
+                ip_exec_block()
+                let sv = ip_pos()
+                if ip_read_ident() == 235424367 { ip_skip_block() } else { ip_set_pos(sv) }
+            } else {
+                ip_skip_block()
+                let sv = ip_pos()
+                if ip_read_ident() == 235424367 { ip_exec_block() } else { ip_set_pos(sv) }
+            }
+        } else if kw == 132427447 { // "while"
+            let cond_pos = ip_pos()
+            while ip_steps() < 80000 {
+                ip_set_pos(cond_pos)
+                if ip_eval_cmp() == 0 { ip_skip_block()  break }
+                ip_exec_block()
+            }
+        } else if kw == 39982624 { // "for" -> for var in start..[=]end { ... }
+            let vname = ip_read_ident()
+            let _in = ip_read_ident()
+            let start_v = ip_eval_add()
+            ip_skip_ws()
+            let mut incl = 0
+            if ip_ch(ip_pos()) == 46 && ip_ch(ip_pos() + 1) == 46 {
+                ip_set_pos(ip_pos() + 2)
+                if ip_ch(ip_pos()) == 61 { incl = 1  ip_set_pos(ip_pos() + 1) }
+            }
+            let end_v = ip_eval_add()
+            ip_skip_ws()
+            let blk_pos = ip_pos()
+            let limit = if incl == 1 { end_v + 1 } else { end_v }
+            let mut cur = start_v
+            if cur >= limit {
+                ip_skip_block()
+            } else {
+                while cur < limit && ip_steps() < 80000 {
+                    ip_var_set(vname, cur)
+                    ip_set_pos(blk_pos)
+                    ip_exec_block()
+                    cur += 1
+                }
+            }
+        } else if kw == 337987783 || kw == 995301405 { // "print_i64" or "println"
+            ip_skip_ws()
+            if ip_ch(ip_pos()) == 40 {
+                ip_set_pos(ip_pos() + 1)
+                ip_skip_ws()
+                if ip_ch(ip_pos()) == 34 {
+                    // Format string: println("sum = {}", x)
+                    let str_start = ip_pos() + 1
+                    let mut q = str_start
+                    while q < n && ip_ch(q) != 34 { q += 1 }
+                    let str_end = q
+                    ip_set_pos(q + 1)
+                    let mut arg_val = 0
+                    let mut has_arg = 0
+                    ip_skip_ws()
+                    if ip_ch(ip_pos()) == 44 {
+                        ip_set_pos(ip_pos() + 1)
+                        arg_val = ip_eval_cmp()
+                        has_arg = 1
+                    }
+                    ip_skip_ws()
+                    if ip_ch(ip_pos()) == 41 { ip_set_pos(ip_pos() + 1) }
+                    let mut k = str_start
+                    while k < str_end {
+                        if ip_ch(k) == 123 && k + 1 < str_end && ip_ch(k + 1) == 125 && has_arg == 1 {
+                            ip_out_int(arg_val)
+                            k += 2
+                        } else {
+                            ip_out_ch(ip_ch(k))
+                            k += 1
+                        }
+                    }
+                    ip_out_ch(10)
+                } else {
+                    let v = ip_eval_cmp()
+                    ip_skip_ws()
+                    if ip_ch(ip_pos()) == 41 { ip_set_pos(ip_pos() + 1) }
+                    ip_out_int(v)
+                    ip_out_ch(10)
+                }
+            }
+        } else {
+            // Assignment: name = expr | += | -= | *=
+            ip_skip_ws()
+            let p = ip_pos()
+            let c0 = ip_ch(p)
+            let c1 = ip_ch(p + 1)
+            if c0 == 61 {
+                ip_set_pos(p + 1)
+                ip_var_set(kw, ip_eval_cmp())
+            } else if c0 == 43 && c1 == 61 {
+                ip_set_pos(p + 2)
+                ip_var_set(kw, ip_var_get(kw) + ip_eval_cmp())
+            } else if c0 == 45 && c1 == 61 {
+                ip_set_pos(p + 2)
+                ip_var_set(kw, ip_var_get(kw) - ip_eval_cmp())
+            } else if c0 == 42 && c1 == 61 {
+                ip_set_pos(p + 2)
+                ip_var_set(kw, ip_var_get(kw) * ip_eval_cmp())
+            }
+        }
+    }
+}
+
+// Entry point: locate `fn main() ... {` in src_off[0..src_len], execute it, return output byte length at 10240!
+fn punk_interp_run(src_off: i64, src_len: i64) -> i64 {
+    iw64(9728, 0)
+    iw64(9736, src_len)
+    iw64(9744, src_off)
+    iw64(9752, 0)
+    iw64(9760, 0)
+    iw64(9768, 0)
+
+    // Find `fn main` and jump to its opening `{`
+    let mut found = 0
+    while ip_pos() < src_len {
+        let kw = ip_read_ident()
+        if kw == 0 { ip_set_pos(ip_pos() + 1)  continue }
+        if kw == 305209 { // "fn"
+            let nm = ip_read_ident()
+            // Skip until '{'
+            while ip_pos() < src_len && ip_ch(ip_pos()) != 123 { ip_set_pos(ip_pos() + 1) }
+            if nm == 253219023 { // "main"
+                found = 1
+                ip_exec_block()
+                break
+            } else {
+                ip_skip_block()
+            }
+        }
+    }
+    if found == 0 {
+        // Allow direct script mode (top-level statements without fn main!)
+        ip_set_pos(0)
+        // Wrap conceptually: run statements until EOF
+        while ip_pos() < src_len && ip_steps() < 80000 {
+            let before = ip_pos()
+            ip_skip_ws()
+            if ip_pos() >= src_len { break }
+            let kw = ip_read_ident()
+            if kw == 40084282 {
+                let mut nm = ip_read_ident()
+                if nm == 40103539 { nm = ip_read_ident() }
+                ip_skip_ws()
+                if ip_ch(ip_pos()) == 61 { ip_set_pos(ip_pos() + 1)  ip_var_set(nm, ip_eval_cmp()) }
+            } else if kw == 337987783 || kw == 995301405 {
+                ip_skip_ws()
+                if ip_ch(ip_pos()) == 40 {
+                    ip_set_pos(ip_pos() + 1)
+                    let v = ip_eval_cmp()
+                    ip_skip_ws()
+                    if ip_ch(ip_pos()) == 41 { ip_set_pos(ip_pos() + 1) }
+                    ip_out_int(v)  ip_out_ch(10)
+                }
+            } else if ip_pos() == before {
+                ip_set_pos(ip_pos() + 1)
+            }
+        }
+    }
+    return ip_out_len()
+}

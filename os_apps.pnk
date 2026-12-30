@@ -1,862 +1,714 @@
 // ============================================================================
-// os_apps.pnk — punkOS 0.4 Modern 2026 Desktop Applications (7 Native Apps)
-// Anti-aliased Noto Sans + DejaVu Mono, soft glass surfaces, live hover states
+// os_apps.pnk — punkOS 0.5 Multi-Window Hardware-Clipped Applications (8 Apps)
+// RAM Offsets: URL=6144, OUT=10240, FS_LIST=16384, EDIT=20480, EDIT_NAME=29000,
+//              TERM=32768, TERM_CMD=41000, HTTP=49152, MON_RING=61440
 // ============================================================================
 
-fn draw_app_browser(wx: i64, wy: i64, ww: i64, wh: i64, theme: i64, page: i64, drv: i64, http_len: i64, ping_ms: i64, mx: i64, my: i64) -> void {
-    draw_win_frame(wx, wy, ww, wh, theme, mx, my)
-    let fg = th_fg(theme)
-    let mu = th_muted(theme)
-    let ac = th_accent(theme)
-    let ac2 = th_accent2(theme)
-    let cok = th_ok(theme)
-    let cwn = th_warn(theme)
-    let card = th_card_bg(theme)
-    let chov = th_card_hov(theme)
-    let bd = th_border(theme)
-
-    // Window Title (Noto Sans Bold 15px)
-
-    let mut _tx = draw_p(wx + 88, wy + 14, 31654314499335522, 7, 1, fg)
-    _tx = draw_p(_tx, wy + 14, 9094417696846447, 7, 1, fg)
-    _tx = draw_p(_tx, wy + 14, 2004051314, 4, 1, fg)
-
-    // Address Bar Row (y = wy + 52, h = 38)
-    let ny = wy + 52
-    let ab_x = wx + 20
-    let ab_w = ww - 156
-    aa_fill_rr(ab_x, ny, ab_w, 36, 10, th_glass(theme), 235)
-    aa_stroke_rr(ab_x, ny, ab_w, 36, 10, bd, 210)
-    aa_fill_circle(ab_x + 16, ny + 18, 4, cok, 255)
-    if page == 0 {
-
-        let mut _tx = draw_p(ab_x + 28, ny + 10, 31654314497421103, 7, 0, fg)
-        _tx = draw_p(_tx, ny + 10, 33607038427688293, 7, 0, fg)
-    } else if page == 1 {
-
-        let mut _tx = draw_p(ab_x + 28, ny + 10, 29401441025797935, 7, 0, fg)
-        _tx = draw_p(_tx, ny + 10, 13845248793784878, 7, 0, fg)
-        _tx = draw_p(_tx, ny + 10, 14137731906025520, 7, 0, fg)
-        _tx = draw_p(_tx, ny + 10, 13264646392539510, 7, 0, fg)
-        _tx = draw_p(_tx, ny + 10, 28464442122593581, 7, 0, fg)
-        _tx = draw_p(_tx, ny + 10, 21785123731808340, 7, 0, fg)
-        _tx = draw_p(_tx, ny + 10, 74011669778473, 6, 0, fg)
-    } else if page == 2 {
-
-        let mut _tx = draw_p(ab_x + 28, ny + 10, 31654314497421103, 7, 0, fg)
-        _tx = draw_p(_tx, ny + 10, 30506424294793575, 7, 0, fg)
-        _tx = draw_p(_tx, ny + 10, 28480856628080176, 7, 0, fg)
-    } else if page == 3 {
-
-        let mut _tx = draw_p(ab_x + 28, ny + 10, 31654314497421103, 7, 0, fg)
-        _tx = draw_p(_tx, ny + 10, 27696072506240353, 7, 0, fg)
-        _tx = draw_p(_tx, ny + 10, 7498611, 3, 0, fg)
-    } else {
-
-        let mut _tx = draw_p(ab_x + 28, ny + 10, 31654314497421103, 7, 0, fg)
-        _tx = draw_p(_tx, ny + 10, 32503159102729519, 7, 0, fg)
-        _tx = draw_p(_tx, ny + 10, 29380541517619570, 7, 0, fg)
-        _tx = draw_p(_tx, ny + 10, 101, 1, 0, fg)
+fn draw_html_body(vx: i64, vy: i64, vw: i64, vh: i64, http_len: i64, fg: i64, ac: i64, mu: i64) -> void {
+    let mut p = 0
+    while p + 3 < http_len {
+        let c0 = uefi_mem_r8(49152 + p)
+        let c1 = uefi_mem_r8(49152 + p + 1)
+        let c2 = uefi_mem_r8(49152 + p + 2)
+        let c3 = uefi_mem_r8(49152 + p + 3)
+        if c0 == 13 && c1 == 10 && c2 == 13 && c3 == 10 { p += 4  break }
+        if c0 == 10 && c1 == 10 { p += 2  break }
+        p += 1
     }
+    if p + 3 >= http_len { p = 0 }
 
-    // Fetch! button with hover glow (x = wx + ww - 124 .. wx + ww - 20, y = ny .. ny + 36)
-    let fx = wx + ww - 124
-    let fhov = mx >= fx && mx <= fx + 104 && my >= ny && my <= ny + 36
-    aa_fill_rr(fx, ny, 104, 36, 10, if fhov { rgb(59, 130, 246) } else { rgb(37, 99, 235) }, 255)
-    aa_stroke_rr(fx, ny, 104, 36, 10, rgb(147, 197, 253), if fhov { 140 } else { 60 })
+    let mut cx = vx + 16
+    let mut cy = vy + 14
+    let max_x = vx + vw - 22
+    let max_y = vy + vh - 22
+    let mut fid = 0
+    let mut col = fg
+    let mut skip_tag = 0
 
-    draw_p(fx + 28, ny + 10, 77401558312993, 6, 1, rgb(255, 255, 255))
-
-    // Clean Modern Segmented Pill Tabs (y = wy + 98 .. wy + 130)
-    let ty = wy + 98
-    for i in 0..5 {
-        let tx = wx + 20 + i * 128
-        let thov = mx >= tx && mx <= tx + 118 && my >= ty && my <= ty + 32
-        let is_act = page == i
-        let tbg = if is_act { card } else if thov { chov } else { th_win_bg(theme) }
-        let tfg = if is_act { ac } else if thov { fg } else { mu }
-        aa_fill_rr(tx, ty, 118, 32, 9, tbg, if is_act || thov { 255 } else { 0 })
-        if is_act { aa_stroke_rr(tx, ty, 118, 32, 9, ac, 150) }
-        else if thov { aa_stroke_rr(tx, ty, 118, 32, 9, bd, 160) }
-        let fid = if is_act { 1 } else { 0 }
-        if i == 0 {
-
-            draw_p(tx + 38, ty + 8, 1215262053, 4, fid, tfg)
-        } else if i == 1 {
-
-            let mut _tx = draw_p(tx + 28, ty + 8, 21508055453683301, 7, fid, tfg)
-            _tx = draw_p(_tx, ty + 8, 116, 1, fid, tfg)
-        } else if i == 2 {
-
-            let mut _tx = draw_p(tx + 26, ty + 8, 31654314495717422, 7, fid, tfg)
-            _tx = draw_p(_tx, ty + 8, 55, 1, fid, tfg)
-        } else if i == 3 {
-
-            let mut _tx = draw_p(tx + 18, ty + 8, 18688873251499361, 7, fid, tfg)
-            _tx = draw_p(_tx, ty + 8, 7498611, 3, fid, tfg)
-        } else {
-
-            draw_p(tx + 32, ty + 8, 19266095699817075, 7, fid, tfg)
-        }
-    }
-
-    // Main Content Surface
-    let vx = wx + 20
-    let vy = wy + 142
-    let vw = ww - 40
-    let vh = wh - 162
-    aa_fill_rr(vx, vy, vw, vh, 12, th_glass(theme), if theme == 3 { 245 } else { 215 })
-    aa_stroke_rr(vx, vy, vw, vh, 12, bd, 150)
-
-    if page == 0 {
-        // HERO WELCOME PORTAL (Clean 2026 Editorial Typography)
-        aa_fill_rr(vx + 28, vy + 24, 58, 58, 16, rgb(37, 99, 235), 255)
-        aa_fill_rr(vx + 28, vy + 52, 58, 30, 14, rgb(14, 165, 233), 180)
-
-        draw_p(vx + 48, vy + 40, 112, 1, 2, rgb(255, 255, 255))
-        let mut _tx = draw_p(vx + 104, vy + 26, 31654314498806560, 7, 2, fg)
-        _tx = draw_p(_tx, vy + 26, 3157556, 3, 2, fg)
-        let mut _tx = draw_p(vx + 104, vy + 60, 21796050196131360, 7, 0, mu)
-        _tx = draw_p(_tx, vy + 60, 27691691669286245, 7, 0, mu)
-        _tx = draw_p(_tx, vy + 60, 32758214327547958, 7, 0, mu)
-        _tx = draw_p(_tx, vy + 60, 12725971460638022, 7, 0, mu)
-        _tx = draw_p(_tx, vy + 60, 20583198368997421, 7, 0, mu)
-        _tx = draw_p(_tx, vy + 60, 9042590327138670, 7, 0, mu)
-        _tx = draw_p(_tx, vy + 60, 33064703189065795, 7, 0, mu)
-        _tx = draw_p(_tx, vy + 60, 12420290049763682, 7, 0, mu)
-        _tx = draw_p(_tx, vy + 60, 27914539452352338, 7, 0, mu)
-        _tx = draw_p(_tx, vy + 60, 21826, 2, 0, mu)
-
-        // 2x2 Clean Elevated Feature Cards
-        let cw = (vw - 72) / 2
-        let ch = 122
-        let c1x = vx + 24
-        let c2x = vx + 48 + cw
-        let r1y = vy + 108
-        let r2y = vy + 246
-
-        // Card 1: Bare-Metal Networking
-        aa_fill_rr(c1x, r1y, cw, ch, 12, card, 245)
-        aa_stroke_rr(c1x, r1y, cw, ch, 12, bd, 170)
-        aa_fill_circle(c1x + 22, r1y + 26, 5, ac, 255)
-
-        let mut _tx = draw_p(c1x + 36, r1y + 18, 18684492414537061, 7, 1, fg)
-        _tx = draw_p(_tx, r1y + 18, 32758214325191504, 7, 1, fg)
-        _tx = draw_p(_tx, r1y + 18, 13309932391309384, 7, 1, fg)
-        _tx = draw_p(_tx, r1y + 18, 5526608, 3, 1, fg)
-        let mut _tx = draw_p(c1x + 20, r1y + 52, 19549765120454245, 7, 0, mu)
-        _tx = draw_p(_tx, r1y + 52, 32686596430766145, 7, 0, mu)
-        _tx = draw_p(_tx, r1y + 52, 23169098540732534, 7, 0, mu)
-        _tx = draw_p(_tx, r1y + 52, 14685215968677200, 7, 0, mu)
-        _tx = draw_p(_tx, r1y + 52, 9095613008784416, 7, 0, mu)
-        _tx = draw_p(_tx, r1y + 52, 19226417344946248, 7, 0, mu)
-        _tx = draw_p(_tx, r1y + 52, 23736601409564208, 7, 0, mu)
-        let mut _tx = draw_p(c1x + 20, r1y + 78, 18978023334944838, 7, 0, ac)
-        _tx = draw_p(_tx, r1y + 78, 28556942945362017, 7, 0, ac)
-        _tx = draw_p(_tx, r1y + 78, 27707102011092850, 7, 0, ac)
-        _tx = draw_p(_tx, r1y + 78, 9133047939082096, 7, 0, ac)
-        _tx = draw_p(_tx, r1y + 78, 29676261871741294, 7, 0, ac)
-        _tx = draw_p(_tx, r1y + 78, 9130848920753253, 7, 0, ac)
-        _tx = draw_p(_tx, r1y + 78, 7499054, 3, 0, ac)
-
-        // Card 2: Persistent FAT32 Storage
-        aa_fill_rr(c2x, r1y, cw, ch, 12, card, 245)
-        aa_stroke_rr(c2x, r1y, cw, ch, 12, bd, 170)
-        aa_fill_circle(c2x + 22, r1y + 26, 5, ac2, 255)
-
-        let mut _tx = draw_p(c2x + 36, r1y + 18, 22629540373820276, 7, 1, fg)
-        _tx = draw_p(_tx, r1y + 18, 28550417684513108, 7, 1, fg)
-        _tx = draw_p(_tx, r1y + 18, 14410338282728565, 7, 1, fg)
-        _tx = draw_p(_tx, r1y + 18, 28005, 2, 1, fg)
-        let mut _tx = draw_p(c2x + 20, r1y + 52, 22062200796898592, 7, 0, mu)
-        _tx = draw_p(_tx, r1y + 52, 24001541197293161, 7, 0, mu)
-        _tx = draw_p(_tx, r1y + 52, 30510487249776503, 7, 0, mu)
-        _tx = draw_p(_tx, r1y + 52, 32481163161772146, 7, 0, mu)
-        _tx = draw_p(_tx, r1y + 52, 28536089675590003, 7, 0, mu)
-        _tx = draw_p(_tx, r1y + 52, 30153519900750949, 7, 0, mu)
-        _tx = draw_p(_tx, r1y + 52, 29486, 2, 0, mu)
-        let mut _tx = draw_p(c2x + 20, r1y + 78, 22360104101758569, 7, 0, ac2)
-        _tx = draw_p(_tx, r1y + 78, 30510842624569888, 7, 0, ac2)
-        _tx = draw_p(_tx, r1y + 78, 31654314498155625, 7, 0, ac2)
-        _tx = draw_p(_tx, r1y + 78, 32686640106660969, 7, 0, ac2)
-        _tx = draw_p(_tx, r1y + 78, 31279346793540896, 7, 0, ac2)
-        _tx = draw_p(_tx, r1y + 78, 32765880842874723, 7, 0, ac2)
-        _tx = draw_p(_tx, r1y + 78, 27438, 2, 0, ac2)
-
-        // Card 3: Anti-Aliased Glass Compositor
-        aa_fill_rr(c1x, r2y, cw, ch, 12, card, 245)
-        aa_stroke_rr(c1x, r2y, cw, ch, 12, bd, 170)
-        aa_fill_circle(c1x + 22, r2y + 26, 5, cok, 255)
-
-        let mut _tx = draw_p(c1x + 36, r2y + 18, 14126741050114414, 7, 1, fg)
-        _tx = draw_p(_tx, r2y + 18, 32766740390504801, 7, 1, fg)
-        _tx = draw_p(_tx, r2y + 18, 32481103034150765, 7, 1, fg)
-        _tx = draw_p(_tx, r2y + 18, 31647738872754034, 7, 1, fg)
-        let mut _tx = draw_p(c1x + 20, r2y + 52, 22077594054710113, 7, 0, mu)
-        _tx = draw_p(_tx, r2y + 52, 31088829809107046, 7, 0, mu)
-        _tx = draw_p(_tx, r2y + 52, 31365168842416243, 7, 0, mu)
-        _tx = draw_p(_tx, r2y + 52, 31356371361556577, 7, 0, mu)
-        _tx = draw_p(_tx, r2y + 52, 28270056494343712, 7, 0, mu)
-        _tx = draw_p(_tx, r2y + 52, 29111088405749860, 7, 0, mu)
-        _tx = draw_p(_tx, r2y + 52, 1868786478, 4, 0, mu)
-        let mut _tx = draw_p(c1x + 20, r2y + 78, 13856256529157453, 7, 0, cok)
-        _tx = draw_p(_tx, r2y + 78, 31372860893178656, 7, 0, cok)
-        _tx = draw_p(_tx, r2y + 78, 13561583416405363, 7, 0, cok)
-        _tx = draw_p(_tx, r2y + 78, 9117603308331892, 7, 0, cok)
-        _tx = draw_p(_tx, r2y + 78, 12761285234860131, 7, 0, cok)
-        _tx = draw_p(_tx, r2y + 78, 129134423405102, 6, 0, cok)
-
-        // Card 4: punk 0.7.0 Native Compiler
-        aa_fill_rr(c2x, r2y, cw, ch, 12, card, 245)
-        aa_stroke_rr(c2x, r2y, cw, ch, 12, bd, 170)
-        aa_fill_circle(c2x + 22, r2y + 26, 5, cwn, 255)
-
-        let mut _tx = draw_p(c2x + 36, r2y + 18, 18981339267689573, 7, 1, fg)
-        _tx = draw_p(_tx, r2y + 18, 28182893305013536, 7, 1, fg)
-        _tx = draw_p(_tx, r2y + 18, 27717727950302827, 7, 1, fg)
-        _tx = draw_p(_tx, r2y + 18, 35391305887280, 6, 1, fg)
-        let mut _tx = draw_p(c2x + 20, r2y + 52, 23473939312109679, 7, 0, mu)
-        _tx = draw_p(_tx, r2y + 52, 32497601142093880, 7, 0, mu)
-        _tx = draw_p(_tx, r2y + 52, 15249359568383776, 7, 0, mu)
-        _tx = draw_p(_tx, r2y + 52, 18386365061537839, 7, 0, mu)
-        _tx = draw_p(_tx, r2y + 52, 9100955275042863, 7, 0, mu)
-        _tx = draw_p(_tx, r2y + 52, 9083423384875565, 7, 0, mu)
-        _tx = draw_p(_tx, r2y + 52, 4404014, 3, 0, mu)
-        let mut _tx = draw_p(c2x + 20, r2y + 78, 9905638992080239, 7, 0, cwn)
-        _tx = draw_p(_tx, r2y + 78, 32221326365240885, 7, 0, cwn)
-        _tx = draw_p(_tx, r2y + 78, 14390878267842598, 7, 0, cwn)
-        _tx = draw_p(_tx, r2y + 78, 9081345093673043, 7, 0, cwn)
-        _tx = draw_p(_tx, r2y + 78, 32758241500866608, 7, 0, cwn)
-        _tx = draw_p(_tx, r2y + 78, 13001961765696297, 7, 0, cwn)
-        _tx = draw_p(_tx, r2y + 78, 46, 1, 0, cwn)
-
-    } else if page == 1 {
-        // LIVE NETWORK PAGE
-
-        let mut _tx = draw_p(vx + 26, vy + 22, 21508055453680225, 7, 1, fg)
-        _tx = draw_p(_tx, vy + 22, 32199392591443041, 7, 1, fg)
-        _tx = draw_p(_tx, vy + 22, 30434843763421001, 7, 1, fg)
-        _tx = draw_p(_tx, vy + 22, 22553540943766379, 7, 1, fg)
-        _tx = draw_p(_tx, vy + 22, 9051477251809107, 7, 1, fg)
-        _tx = draw_p(_tx, vy + 22, 5132329, 3, 1, fg)
-        let mut lx = vx + 26
-
-        draw_p(lx, vy + 52, 331807406624, 5, 0, mu)
-        lx = draw_mac(lx + 42, vy + 52, 0, 3, fg)
-
-        let mut _tx = draw_p(lx + 18, vy + 52, 20635883878297646, 7, 0, mu)
-        _tx = draw_p(_tx, vy + 52, 13561591940330784, 7, 0, mu)
-        _tx = draw_p(_tx, vy + 52, 9042690204525943, 7, 0, mu)
-        _tx = draw_p(_tx, vy + 52, 27436363296092206, 7, 0, mu)
-        _tx = draw_p(_tx, vy + 52, 13561591940390944, 7, 0, mu)
-        _tx = draw_p(_tx, vy + 52, 138854021664, 5, 0, mu)
-        lx = draw_int(lx + 278, vy + 52, net_get_stat(1), 1, ac)
-
-        draw_p(lx + 12, vy + 52, 1381513760, 4, 0, mu)
-        draw_int(lx + 40, vy + 52, net_get_stat(3), 1, cok)
-
-        aa_fill_rr(vx + 26, vy + 86, vw - 52, vh - 108, 10, rgb(10, 15, 26), 245)
-        aa_stroke_rr(vx + 26, vy + 86, vw - 52, vh - 108, 10, bd, 160)
-        if http_len > 0 {
-            let mut ry = vy + 102
-            let mut p = 0
-            while p < http_len && ry < vy + vh - 36 {
-                let st_p = p
-                while p < http_len && uefi_mem_r8(49152 + p) != 10 { p += 1 }
-                draw_ram_str(vx + 40, ry, 49152 + st_p, p - st_p, 3, rgb(167, 243, 208), vw - 84)
-                ry += 19
-                p += 1
+    while p < http_len && cy < max_y {
+        let ch = uefi_mem_r8(49152 + p)
+        if ch == 60 {
+            p += 1
+            let mut closing = 0
+            if p < http_len && uefi_mem_r8(49152 + p) == 47 { closing = 1  p += 1 }
+            let t0 = if p < http_len { uefi_mem_r8(49152 + p) } else { 0 }
+            let t1 = if p + 1 < http_len { uefi_mem_r8(49152 + p + 1) } else { 0 }
+            while p < http_len && uefi_mem_r8(49152 + p) != 62 { p += 1 }
+            if p < http_len { p += 1 }
+            if ((t0 == 115 || t0 == 83) && (t1 == 99 || t1 == 67 || t1 == 116 || t1 == 84)) ||
+               ((t0 == 104 || t0 == 72) && (t1 == 101 || t1 == 69)) {
+                skip_tag = if closing == 1 { 0 } else { 1 }
+            } else if (t0 == 104 || t0 == 72) && (t1 == 49 || t1 == 50) {
+                if closing == 0 {
+                    if cx > vx + 16 { cy += 24  cx = vx + 16 }
+                    fid = if t1 == 49 { 2 } else { 1 }
+                    col = ac
+                } else {
+                    cy += if fid == 2 { 34 } else { 24 }
+                    cx = vx + 16  fid = 0  col = fg
+                }
+            } else if t0 == 112 || t0 == 80 || t0 == 100 || t0 == 108 || t0 == 98 {
+                if cx > vx + 16 { cy += 22  cx = vx + 16 }
+            } else if t0 == 97 || t0 == 65 {
+                col = if closing == 0 { ac } else { fg }
             }
-        } else {
-
-            let mut _tx = draw_p(vx + 44, vy + 114, 18978023334944884, 7, 0, rgb(226, 232, 240))
-            _tx = draw_p(_tx, vy + 114, 29384587342542181, 7, 0, rgb(226, 232, 240))
-            _tx = draw_p(_tx, vy + 114, 9050382558061416, 7, 0, rgb(226, 232, 240))
-            _tx = draw_p(_tx, vy + 114, 9331694275753076, 7, 0, rgb(226, 232, 240))
-            _tx = draw_p(_tx, vy + 114, 31364807766732662, 7, 0, rgb(226, 232, 240))
-            _tx = draw_p(_tx, vy + 114, 28464657100465528, 7, 0, rgb(226, 232, 240))
-            _tx = draw_p(_tx, vy + 114, 28538328762884193, 7, 0, rgb(226, 232, 240))
-            _tx = draw_p(_tx, vy + 114, 139358200172, 5, 0, rgb(226, 232, 240))
-            let mut _tx = draw_p(vx + 44, vy + 140, 27691691669286245, 7, 0, rgb(148, 163, 184))
-            _tx = draw_p(_tx, vy + 140, 32758214323950160, 7, 0, rgb(148, 163, 184))
-            _tx = draw_p(_tx, vy + 140, 9054617107386400, 7, 0, rgb(148, 163, 184))
-            _tx = draw_p(_tx, vy + 140, 14405214571929704, 7, 0, rgb(148, 163, 184))
-            _tx = draw_p(_tx, vy + 140, 27424450452939115, 7, 0, rgb(148, 163, 184))
-            _tx = draw_p(_tx, vy + 140, 28464342245069908, 7, 0, rgb(148, 163, 184))
-            _tx = draw_p(_tx, vy + 140, 22569886411661383, 7, 0, rgb(148, 163, 184))
-            _tx = draw_p(_tx, vy + 140, 19514271762161713, 7, 0, rgb(148, 163, 184))
-            _tx = draw_p(_tx, vy + 140, 13561583350459954, 7, 0, rgb(148, 163, 184))
-            _tx = draw_p(_tx, vy + 140, 16379666046136366, 7, 0, rgb(148, 163, 184))
-            let mut _tx = draw_p(vx + 44, vy + 178, 20091875892879737, 7, 0, rgb(148, 163, 184))
-            _tx = draw_p(_tx, vy + 178, 9087752663474256, 7, 0, rgb(148, 163, 184))
-            _tx = draw_p(_tx, vy + 178, 29676261757572180, 7, 0, rgb(148, 163, 184))
-            _tx = draw_p(_tx, vy + 178, 9051649803368992, 7, 0, rgb(148, 163, 184))
-            draw_int(vx + 250, vy + 178, ping_ms, 1, cok)
+            continue
         }
-    } else if page == 2 {
-        // PUNK 0.7.0 LANGUAGE PAGE
-
-        let mut _tx = draw_p(vx + 26, vy + 22, 31654314495717422, 7, 1, fg)
-        _tx = draw_p(_tx, vy + 22, 15531907951373600, 7, 1, fg)
-        _tx = draw_p(_tx, vy + 22, 9098894330178888, 7, 1, fg)
-        _tx = draw_p(_tx, vy + 22, 31370666169344079, 7, 1, fg)
-        _tx = draw_p(_tx, vy + 22, 31653193547610729, 7, 1, fg)
-        _tx = draw_p(_tx, vy + 22, 31075635706162544, 7, 1, fg)
-        _tx = draw_p(_tx, vy + 22, 1768711538, 4, 1, fg)
-        let mut _tx = draw_p(vx + 26, vy + 50, 29667217716572274, 7, 0, mu)
-        _tx = draw_p(_tx, vy + 50, 28555912175119987, 7, 0, mu)
-        _tx = draw_p(_tx, vy + 50, 12420536170933365, 7, 0, mu)
-        _tx = draw_p(_tx, vy + 50, 32485579545408097, 7, 0, mu)
-        _tx = draw_p(_tx, vy + 50, 31075932859017262, 7, 0, mu)
-        _tx = draw_p(_tx, vy + 50, 13015095971967073, 7, 0, mu)
-        _tx = draw_p(_tx, vy + 50, 27984105910059641, 7, 0, mu)
-        _tx = draw_p(_tx, vy + 50, 32762433410310261, 7, 0, mu)
-        _tx = draw_p(_tx, vy + 50, 15811116314620788, 7, 0, mu)
-        _tx = draw_p(_tx, vy + 50, 12774544639353888, 7, 0, mu)
-        _tx = draw_p(_tx, vy + 50, 29676284458985838, 7, 0, mu)
-        _tx = draw_p(_tx, vy + 50, 29040439647685942, 7, 0, mu)
-        _tx = draw_p(_tx, vy + 50, 14672046912259398, 7, 0, mu)
-        _tx = draw_p(_tx, vy + 50, 18734, 2, 0, mu)
-        aa_fill_rr(vx + 26, vy + 84, vw - 52, 210, 10, rgb(10, 15, 26), 245)
-        aa_stroke_rr(vx + 26, vy + 84, vw - 52, 210, 10, bd, 160)
-
-        let mut _tx = draw_p(vx + 44, vy + 104, 28831533010542957, 7, 3, rgb(56, 189, 248))
-        _tx = draw_p(_tx, vy + 104, 31569694227982646, 7, 3, rgb(56, 189, 248))
-        _tx = draw_p(_tx, vy + 104, 14685216558758432, 7, 3, rgb(56, 189, 248))
-        _tx = draw_p(_tx, vy + 104, 29614470261139561, 7, 3, rgb(56, 189, 248))
-        _tx = draw_p(_tx, vy + 104, 16361184902261024, 7, 3, rgb(56, 189, 248))
-        _tx = draw_p(_tx, vy + 104, 12734682877015072, 7, 3, rgb(56, 189, 248))
-        _tx = draw_p(_tx, vy + 104, 123, 1, 3, rgb(56, 189, 248))
-        let mut _tx = draw_p(vx + 44, vy + 128, 9042521610151284, 7, 3, rgb(226, 232, 240))
-        _tx = draw_p(_tx, vy + 128, 33058389590894112, 7, 3, rgb(226, 232, 240))
-        _tx = draw_p(_tx, vy + 128, 33812439819382560, 7, 3, rgb(226, 232, 240))
-        _tx = draw_p(_tx, vy + 128, 34657072228367648, 7, 3, rgb(226, 232, 240))
-        _tx = draw_p(_tx, vy + 128, 28548215521438054, 7, 3, rgb(226, 232, 240))
-        _tx = draw_p(_tx, vy + 128, 9139279131338857, 7, 3, rgb(226, 232, 240))
-        _tx = draw_p(_tx, vy + 128, 9142578375630973, 7, 3, rgb(226, 232, 240))
-        _tx = draw_p(_tx, vy + 128, 9118715721621627, 7, 3, rgb(226, 232, 240))
-        _tx = draw_p(_tx, vy + 128, 544743549, 4, 3, rgb(226, 232, 240))
-        draw_p(vx + 44, vy + 152, 125, 1, 3, rgb(56, 189, 248))
-        let mut _tx = draw_p(vx + 44, vy + 184, 28831533177596270, 7, 3, rgb(56, 189, 248))
-        _tx = draw_p(_tx, vy + 184, 11304217243164777, 7, 3, rgb(56, 189, 248))
-        _tx = draw_p(_tx, vy + 184, 909385851, 4, 3, rgb(56, 189, 248))
-        let mut _tx = draw_p(vx + 44, vy + 208, 9042521609758068, 7, 3, rgb(52, 211, 153))
-        _tx = draw_p(_tx, vy + 208, 9127550481621621, 7, 3, rgb(52, 211, 153))
-        _tx = draw_p(_tx, vy + 208, 28745894532904294, 7, 3, rgb(52, 211, 153))
-        _tx = draw_p(_tx, vy + 208, 26852725764154724, 7, 3, rgb(52, 211, 153))
-        _tx = draw_p(_tx, vy + 208, 11318596774932521, 7, 3, rgb(52, 211, 153))
-        _tx = draw_p(_tx, vy + 208, 9042586280939617, 7, 3, rgb(52, 211, 153))
-        _tx = draw_p(_tx, vy + 208, 27984105910055213, 7, 3, rgb(52, 211, 153))
-        _tx = draw_p(_tx, vy + 208, 27718088537437496, 7, 3, rgb(52, 211, 153))
-        _tx = draw_p(_tx, vy + 208, 12420325880917093, 7, 3, rgb(52, 211, 153))
-        _tx = draw_p(_tx, vy + 208, 126938300694861, 6, 3, rgb(52, 211, 153))
-        let mut _tx = draw_p(vx + 44, vy + 232, 9042521609367410, 7, 3, rgb(251, 191, 36))
-        _tx = draw_p(_tx, vy + 232, 9122787183435825, 7, 3, rgb(251, 191, 36))
-        _tx = draw_p(_tx, vy + 232, 12998689365893243, 7, 3, rgb(251, 191, 36))
-        _tx = draw_p(_tx, vy + 232, 9115455622968165, 7, 3, rgb(251, 191, 36))
-        _tx = draw_p(_tx, vy + 232, 32695242808718368, 7, 3, rgb(251, 191, 36))
-        _tx = draw_p(_tx, vy + 232, 27713629405079852, 7, 3, rgb(251, 191, 36))
-        _tx = draw_p(_tx, vy + 232, 9116516396920872, 7, 3, rgb(251, 191, 36))
-        _tx = draw_p(_tx, vy + 232, 29590237855624224, 7, 3, rgb(251, 191, 36))
-        _tx = draw_p(_tx, vy + 232, 13559315675034921, 7, 3, rgb(251, 191, 36))
-        _tx = draw_p(_tx, vy + 232, 2695293, 3, 3, rgb(251, 191, 36))
-        let mut _tx = draw_p(vx + 44, vy + 256, 9042521610151284, 7, 3, rgb(226, 232, 240))
-        _tx = draw_p(_tx, vy + 256, 504430993456, 5, 3, rgb(226, 232, 240))
-        draw_p(vx + 44, vy + 276, 125, 1, 3, rgb(56, 189, 248))
-    } else if page == 3 {
-        // REAL HONEST BENCHMARKS PAGE
-
-        let mut _tx = draw_p(vx + 26, vy + 22, 24318390066112869, 7, 1, fg)
-        _tx = draw_p(_tx, vy + 22, 28182967212729192, 7, 1, fg)
-        _tx = draw_p(_tx, vy + 22, 30787916518334504, 7, 1, fg)
-        _tx = draw_p(_tx, vy + 22, 21508021368135800, 7, 1, fg)
-        _tx = draw_p(_tx, vy + 22, 15822166506613792, 7, 1, fg)
-        _tx = draw_p(_tx, vy + 22, 21514656823779433, 7, 1, fg)
-        _tx = draw_p(_tx, vy + 22, 32405091863786597, 7, 1, fg)
-        _tx = draw_p(_tx, vy + 22, 29225, 2, 1, fg)
-        let mut _tx = draw_p(vx + 26, vy + 58, 21785093902334240, 7, 0, fg)
-        _tx = draw_p(_tx, vy + 58, 23490457744143136, 7, 0, fg)
-        _tx = draw_p(_tx, vy + 58, 11317604441354355, 7, 0, fg)
-        _tx = draw_p(_tx, vy + 58, 11604383697498229, 7, 0, fg)
-        _tx = draw_p(_tx, vy + 58, 31080033446409523, 7, 0, fg)
-        _tx = draw_p(_tx, vy + 58, 9127540482407456, 7, 0, fg)
-        _tx = draw_p(_tx, vy + 58, 9116516396984096, 7, 0, fg)
-        _tx = draw_p(_tx, vy + 58, 13843092719299955, 7, 0, fg)
-        _tx = draw_p(_tx, vy + 58, 9042916741763701, 7, 0, fg)
-        _tx = draw_p(_tx, vy + 58, 32497303934613560, 7, 0, fg)
-        _tx = draw_p(_tx, vy + 58, 9127540482407456, 7, 0, fg)
-        _tx = draw_p(_tx, vy + 58, 9120875817218606, 7, 0, fg)
-        _tx = draw_p(_tx, vy + 58, 237080964467, 5, 0, fg)
-        aa_fill_rr(vx + 26, vy + 84, 180, 14, 7, cok, 255)
-        aa_fill_rr(vx + 26, vy + 104, 212, 14, 7, ac, 210)
-        aa_fill_rr(vx + 26, vy + 124, 322, 14, 7, rgb(148, 163, 184), 170)
-
-        let mut _tx = draw_p(vx + 26, vy + 158, 21780699965385826, 7, 0, fg)
-        _tx = draw_p(_tx, vy + 158, 32210691892195376, 7, 0, fg)
-        _tx = draw_p(_tx, vy + 158, 33834378777468960, 7, 0, fg)
-        _tx = draw_p(_tx, vy + 158, 9116516396984096, 7, 0, fg)
-        _tx = draw_p(_tx, vy + 158, 14968992642919795, 7, 0, fg)
-        _tx = draw_p(_tx, vy + 158, 9042916741771381, 7, 0, fg)
-        _tx = draw_p(_tx, vy + 158, 31080033513519413, 7, 0, fg)
-        _tx = draw_p(_tx, vy + 158, 9127540482407456, 7, 0, fg)
-        _tx = draw_p(_tx, vy + 158, 9120634359527214, 7, 0, fg)
-        _tx = draw_p(_tx, vy + 158, 13572510808481824, 7, 0, fg)
-        _tx = draw_p(_tx, vy + 158, 34938220657730336, 7, 0, fg)
-        _tx = draw_p(_tx, vy + 158, 15531921205390707, 7, 0, fg)
-        aa_fill_rr(vx + 26, vy + 184, 246, 14, 7, cok, 255)
-        aa_fill_rr(vx + 26, vy + 204, 294, 14, 7, ac2, 210)
-        aa_fill_rr(vx + 26, vy + 224, 306, 14, 7, rgb(148, 163, 184), 170)
-
-        let mut _tx = draw_p(vx + 26, vy + 258, 18981334766605172, 7, 0, fg)
-        _tx = draw_p(_tx, vy + 258, 27428915822075970, 7, 0, fg)
-        _tx = draw_p(_tx, vy + 258, 29676237366049312, 7, 0, fg)
-        _tx = draw_p(_tx, vy + 258, 9042866633337632, 7, 0, fg)
-        _tx = draw_p(_tx, vy + 258, 13561587795258739, 7, 0, fg)
-        _tx = draw_p(_tx, vy + 258, 9051390948286539, 7, 0, fg)
-        _tx = draw_p(_tx, vy + 258, 18622566423601184, 7, 0, fg)
-        _tx = draw_p(_tx, vy + 258, 29101199994138165, 7, 0, fg)
-        _tx = draw_p(_tx, vy + 258, 14109403290544177, 7, 0, fg)
-        _tx = draw_p(_tx, vy + 258, 15235156347002912, 7, 0, fg)
-        _tx = draw_p(_tx, vy + 258, 34938220306592628, 7, 0, fg)
-        _tx = draw_p(_tx, vy + 258, 9060174290690157, 7, 0, fg)
-        _tx = draw_p(_tx, vy + 258, 32404979367949600, 7, 0, fg)
-        _tx = draw_p(_tx, vy + 258, 5063209, 3, 0, fg)
-        aa_fill_rr(vx + 26, vy + 284, 76, 14, 7, cok, 255)
-        aa_fill_rr(vx + 26, vy + 304, 232, 14, 7, ac, 210)
-        aa_fill_rr(vx + 26, vy + 324, 282, 14, 7, cwn, 210)
-    } else {
-        // HARDWARE DRIVERS DIAGNOSTICS
-
-        let mut _tx = draw_p(vx + 26, vy + 22, 18405225122915616, 7, 1, fg)
-        _tx = draw_p(_tx, vy + 22, 20373342262878578, 7, 1, fg)
-        _tx = draw_p(_tx, vy + 22, 28464320771081542, 7, 1, fg)
-        _tx = draw_p(_tx, vy + 22, 20583216123638649, 7, 1, fg)
-        _tx = draw_p(_tx, vy + 22, 495874043251, 5, 1, fg)
-        for i in 0..6 {
-            let ry = vy + 58 + i * 50
-            aa_fill_rr(vx + 26, ry, vw - 52, 42, 10, card, 240)
-            aa_stroke_rr(vx + 26, ry, vw - 52, 42, 10, bd, 140)
-            let on = (drv & (1 << i)) != 0
-            if i == 0 {
-
-                let mut _tx = draw_p(vx + 44, ry + 12, 20110486169741667, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 32404944889847893, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 19499053281136464, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 9063489857546612, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 9100049827316591, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 30521833441402962, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 18380674434163563, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 108256368682354, 6, 0, fg)
-            } else if i == 1 {
-
-                let mut _tx = draw_p(vx + 44, ry + 12, 21222195270214002, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 28182820239188053, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 19499053281929581, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 31644378981492088, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 32686597056001396, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 9095651681136483, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 28524, 2, 0, fg)
-            } else if i == 2 {
-
-                let mut _tx = draw_p(vx + 44, ry + 12, 22640496752223602, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 9042521822863446, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 21758714313925920, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 18404121416332660, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 28464329644454185, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 9054617124292169, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 9054616807371365, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 12751472091556896, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 22609460306393136, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 13362, 2, 0, fg)
-            } else if i == 3 {
-
-                let mut _tx = draw_p(vx + 44, ry + 12, 24016916494970739, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 32686419866558533, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 19783922171986482, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 26819576986620495, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 23731048555487299, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 31365168830049388, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 25970, 2, 0, fg)
-            } else if i == 4 {
-
-                let mut _tx = draw_p(vx + 44, ry + 12, 23490445076162405, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 9042521822863442, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 28536089673613652, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 14410338214961508, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 13325472812524832, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 11335167249437513, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 21761861718328905, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 21468373952582484, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 4541737, 3, 0, fg)
-            } else {
-
-                let mut _tx = draw_p(vx + 44, ry + 12, 22066599077835371, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 9042521822863442, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 28536089673561192, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 28554791121854507, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 9099847339559248, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 9054616907174992, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 9051477251809107, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 20632680572215118, 7, 0, fg)
-                _tx = draw_p(_tx, ry + 12, 19514507362716457, 7, 0, fg)
-            }
-            let bx = vx + vw - 118
-            aa_fill_rr(bx, ry + 9, 76, 24, 12, if on { rgb(16, 185, 129) } else { rgb(100, 116, 139) }, 45)
-            aa_fill_circle(bx + 14, ry + 21, 4, if on { cok } else { mu }, 255)
-            if on {
-
-                draw_p(bx + 24, ry + 13, 71895410636389, 6, 1, cok)
-            } else {
-
-                draw_p(bx + 24, ry + 13, 1231318117, 4, 0, mu)
-            }
+        if skip_tag == 1 { p += 1  continue }
+        if ch == 10 {
+            if cx > vx + 16 { cy += 20  cx = vx + 16 }
+            p += 1  continue
         }
+        if ch == 13 || ch == 9 { p += 1  continue }
+        if ch == 32 && cx == vx + 16 { p += 1  continue }
+        if ch >= 32 && ch <= 126 {
+            if ch > 32 && cx > vx + 16 {
+                let mut q = p
+                let mut ww_word = 0
+                let mut wcnt = 0
+                while q < http_len && wcnt < 24 {
+                    let qc = uefi_mem_r8(49152 + q)
+                    if qc <= 32 || qc == 60 { break }
+                    ww_word += glyph_adv(qc, fid)
+                    q += 1  wcnt += 1
+                }
+                if cx + ww_word > max_x {
+                    cy += if fid == 2 { 30 } else { 20 }
+                    cx = vx + 16
+                    if cy >= max_y { break }
+                }
+            }
+            let adv = glyph_adv(ch, fid)
+            if cx + adv > max_x {
+                cy += if fid == 2 { 30 } else { 20 }
+                cx = vx + 16
+                if cy >= max_y { break }
+            }
+            cx = draw_ch_aa(cx, cy, ch, fid, col)
+        }
+        p += 1
     }
 }
 
-// ============================================================================
-// APP 1: punkTerm — Crisp Anti-Aliased Monospace Shell
-// ============================================================================
-fn draw_app_terminal(wx: i64, wy: i64, ww: i64, wh: i64, theme: i64, tlen: i64, cmd_len: i64, mx: i64, my: i64) -> void {
-    draw_win_frame(wx, wy, ww, wh, theme, mx, my)
+fn draw_app_browser(wx: i64, wy: i64, ww: i64, wh: i64, theme: i64, focused: i64, page: i64, drv: i64, http_len: i64, ping_ms: i64, url_len: i64, url_foc: i64, mx: i64, my: i64) -> void {
+    draw_win_frame(wx, wy, ww, wh, theme, focused, mx, my)
+    let fg = th_fg(theme)  let mu = th_muted(theme)  let ac = th_accent(theme)
+    let ac2 = th_accent2(theme)  let cok = th_ok(theme)  let cwn = th_warn(theme)
+    let card = th_card_bg(theme)  let chov = th_card_hov(theme)  let bd = th_border(theme)
 
-    let mut _tx = draw_p(wx + 88, wy + 14, 31654314499138930, 7, 1, th_fg(theme))
-    _tx = draw_p(_tx, wy + 14, 30716095029583986, 7, 1, th_fg(theme))
-    _tx = draw_p(_tx, wy + 14, 31366267502884206, 7, 1, th_fg(theme))
-    _tx = draw_p(_tx, wy + 14, 117988442930723, 6, 1, th_fg(theme))
+    uefi_set_clip(wx + 82, wy + 4, ww - 94, 34)
+    let mut _tx = draw_p(wx + 86, wy + 13, 31654314499335522, 7, 1, fg)
+    _tx = draw_p(_tx, wy + 13, 9094417696846447, 7, 1, fg)
+    _tx = draw_p(_tx, wy + 13, 2004051314, 4, 1, fg)
+    uefi_set_clip(wx + 2, wy + 44, ww - 4, wh - 46)
 
-    let bx = wx + 16
-    let by = wy + 56
-    let bw = ww - 32
-    let bh = wh - 114
-    aa_fill_rr(bx, by, bw, bh, 12, rgb(9, 13, 22), 250)
-    aa_stroke_rr(bx, by, bw, bh, 12, th_border(theme), 160)
+    let ny = wy + 52
+    let ab_x = wx + 16
+    let ab_w = ww - 134
+    aa_fill_rr(ab_x, ny, ab_w, 34, 10, th_glass(theme), 238)
+    aa_stroke_rr(ab_x, ny, ab_w, 34, 10, if url_foc == 1 { ac } else { bd }, 220)
+    aa_fill_circle(ab_x + 15, ny + 17, 4, cok, 255)
+    let ucx = draw_ram_str(ab_x + 26, ny + 9, 6144, url_len, 0, fg, ab_w - 38)
+    if focused == 1 && url_foc == 1 {
+        uefi_blend_rect(ucx + 2, ny + 8, 2, 18, ac, 255)
+    }
 
-    let max_lines = (bh - 24) / 19
+    let fx = wx + ww - 108
+    let fhov = focused == 1 && mx >= fx && mx <= fx + 92 && my >= ny && my <= ny + 34
+    aa_fill_rr(fx, ny, 92, 34, 10, if fhov { rgb(59, 130, 246) } else { rgb(37, 99, 235) }, 255)
+    draw_p(fx + 22, ny + 9, 77401558312993, 6, 1, rgb(255, 255, 255))
+
+    let ty = wy + 94
+    let tw = if ww < 620 { (ww - 48) / 5 } else { 110 }
+    for i in 0..5 {
+        let tx = wx + 16 + i * (tw + 8)
+        let thov = focused == 1 && mx >= tx && mx <= tx + tw && my >= ty && my <= ty + 30
+        let is_act = page == i
+        let tbg = if is_act { card } else if thov { chov } else { th_win_bg(theme) }
+        let tfg = if is_act { ac } else if thov { fg } else { mu }
+        if is_act || thov { aa_fill_rr(tx, ty, tw, 30, 8, tbg, 255) }
+        if is_act { aa_stroke_rr(tx, ty, tw, 30, 8, ac, 160) }
+        let fid = if is_act { 1 } else { 0 }
+        if i == 0 { draw_p(tx + 16, ty + 7, 1215262053, 4, fid, tfg) }
+        else if i == 1 { let mut _tx = draw_p(tx + 12, ty + 7, 21508055453685605, 7, fid, tfg)
+_tx = draw_p(_tx, ty + 7, 98, 1, fid, tfg) }
+        else if i == 2 { let mut _tx = draw_p(tx + 12, ty + 7, 31654314495717422, 7, fid, tfg)
+_tx = draw_p(_tx, ty + 7, 55, 1, fid, tfg) }
+        else if i == 3 { draw_p(tx + 12, ty + 7, 285169574760, 5, fid, tfg) }
+        else { draw_p(tx + 12, ty + 7, 19266095699817075, 7, fid, tfg) }
+    }
+
+    let vx = wx + 16  let vy = wy + 134  let vw = ww - 32  let vh = wh - 150
+    aa_fill_rr(vx, vy, vw, vh, 12, th_glass(theme), if theme == 3 { 248 } else { 218 })
+    aa_stroke_rr(vx, vy, vw, vh, 12, bd, 150)
+    uefi_set_clip(vx + 2, vy + 2, vw - 4, vh - 4)
+
+    if page == 0 {
+        aa_fill_rr(vx + 22, vy + 20, 52, 52, 14, rgb(37, 99, 235), 255)
+        aa_fill_rr(vx + 22, vy + 46, 52, 26, 12, rgb(14, 165, 233), 185)
+        draw_p(vx + 40, vy + 33, 112, 1, 2, rgb(255, 255, 255))
+        let mut _tx = draw_p(vx + 88, vy + 20, 31654314498806560, 7, 2, fg)
+        _tx = draw_p(_tx, vy + 20, 3157557, 3, 2, fg)
+        let mut _tx = draw_p(vx + 88, vy + 52, 23769746577050997, 7, 0, mu)
+        _tx = draw_p(_tx, vy + 52, 30527292565842286, 7, 0, mu)
+        _tx = draw_p(_tx, vy + 52, 28270055104078194, 7, 0, mu)
+        _tx = draw_p(_tx, vy + 52, 28478783085633900, 7, 0, mu)
+        _tx = draw_p(_tx, vy + 52, 9100955275042895, 7, 0, mu)
+        _tx = draw_p(_tx, vy + 52, 23397745635106864, 7, 0, mu)
+        _tx = draw_p(_tx, vy + 52, 9091214963210284, 7, 0, mu)
+        _tx = draw_p(_tx, vy + 52, 9060114378793008, 7, 0, mu)
+        _tx = draw_p(_tx, vy + 52, 139257799267, 5, 0, mu)
+
+        let two_col = if vw >= 560 { 1 } else { 0 }
+        let cw = if two_col == 1 { (vw - 60) / 2 } else { vw - 40 }
+        let ch = 104
+        let c1x = vx + 20
+        let c2x = if two_col == 1 { vx + 40 + cw } else { vx + 20 }
+        let r1y = vy + 92
+        let r2y = if two_col == 1 { vy + 210 } else { vy + 208 }
+
+        aa_fill_rr(c1x, r1y, cw, ch, 12, card, 245)  aa_stroke_rr(c1x, r1y, cw, ch, 12, bd, 160)
+        uefi_set_clip(c1x + 2, r1y + 2, cw - 4, ch - 4)
+        aa_fill_circle(c1x + 20, r1y + 22, 5, ac, 255)
+        let mut _tx = draw_p(c1x + 34, r1y + 14, 21802681876688215, 7, 1, fg)
+        _tx = draw_p(_tx, r1y + 14, 29676250200481859, 7, 1, fg)
+        _tx = draw_p(_tx, r1y + 14, 31364052088482164, 7, 1, fg)
+        _tx = draw_p(_tx, r1y + 14, 28530, 2, 1, fg)
+        let mut _tx = draw_p(c1x + 18, r1y + 44, 15798261795615340, 7, 0, mu)
+        _tx = draw_p(_tx, r1y + 44, 27426357485596260, 7, 0, mu)
+        _tx = draw_p(_tx, r1y + 44, 31375058960147570, 7, 0, mu)
+        _tx = draw_p(_tx, r1y + 44, 27416460517197911, 7, 0, mu)
+        _tx = draw_p(_tx, r1y + 44, 35611392700462, 6, 0, mu)
+        let mut _tx = draw_p(c1x + 18, r1y + 68, 23192494455547168, 7, 0, ac)
+        _tx = draw_p(_tx, r1y + 68, 27424539255728494, 7, 0, ac)
+        _tx = draw_p(_tx, r1y + 68, 28270055106441839, 7, 0, ac)
+        _tx = draw_p(_tx, r1y + 68, 30716409758818403, 7, 0, ac)
+        _tx = draw_p(_tx, r1y + 68, 122537269096993, 6, 0, ac)
+        uefi_set_clip(vx + 2, vy + 2, vw - 4, vh - 4)
+
+        aa_fill_rr(c2x, r1y, cw, ch, 12, card, 245)  aa_stroke_rr(c2x, r1y, cw, ch, 12, bd, 160)
+        uefi_set_clip(c2x + 2, r1y + 2, cw - 4, ch - 4)
+        aa_fill_circle(c2x + 20, r1y + 22, 5, ac2, 255)
+        let mut _tx = draw_p(c2x + 34, r1y + 14, 18706444114472297, 7, 1, fg)
+        _tx = draw_p(_tx, r1y + 14, 30997914816768800, 7, 1, fg)
+        _tx = draw_p(_tx, r1y + 14, 20622736982679634, 7, 1, fg)
+        _tx = draw_p(_tx, r1y + 14, 504363902322, 5, 1, fg)
+        let mut _tx = draw_p(c2x + 18, r1y + 44, 19532177475645040, 7, 0, mu)
+        _tx = draw_p(_tx, r1y + 44, 31080034490785862, 7, 0, mu)
+        _tx = draw_p(_tx, r1y + 44, 18388452347225632, 7, 0, mu)
+        _tx = draw_p(_tx, r1y + 44, 32217263195842934, 7, 0, mu)
+        _tx = draw_p(_tx, r1y + 44, 25902, 2, 0, mu)
+        let mut _tx = draw_p(c2x + 18, r1y + 68, 18978023334944850, 7, 0, ac2)
+        _tx = draw_p(_tx, r1y + 68, 33053657035467118, 7, 0, ac2)
+        _tx = draw_p(_tx, r1y + 68, 9087756821098354, 7, 0, ac2)
+        _tx = draw_p(_tx, r1y + 68, 9050571804649248, 7, 0, ac2)
+        _tx = draw_p(_tx, r1y + 68, 29675957688562285, 7, 0, ac2)
+        _tx = draw_p(_tx, r1y + 68, 46, 1, 0, ac2)
+        uefi_set_clip(vx + 2, vy + 2, vw - 4, vh - 4)
+
+        if two_col == 1 {
+            aa_fill_rr(c1x, r2y, cw, ch, 12, card, 245)  aa_stroke_rr(c1x, r2y, cw, ch, 12, bd, 160)
+            uefi_set_clip(c1x + 2, r2y + 2, cw - 4, ch - 4)
+            aa_fill_circle(c1x + 20, r2y + 22, 5, cok, 255)
+            let mut _tx = draw_p(c1x + 34, r2y + 14, 21508055453680718, 7, 1, fg)
+            _tx = draw_p(_tx, r2y + 14, 23397792665060176, 7, 1, fg)
+            _tx = draw_p(_tx, r2y + 14, 9054616907173196, 7, 1, fg)
+            let mut _tx = draw_p(c1x + 18, r2y + 44, 19532177479918188, 7, 0, mu)
+            _tx = draw_p(_tx, r2y + 44, 28464523472808992, 7, 0, mu)
+            _tx = draw_p(_tx, r2y + 44, 19226417545892931, 7, 0, mu)
+            _tx = draw_p(_tx, r2y + 44, 22553346259309645, 7, 0, mu)
+            _tx = draw_p(_tx, r2y + 44, 21427782452474670, 7, 0, mu)
+            let mut _tx = draw_p(c1x + 18, r2y + 68, 18978023334944838, 7, 0, cok)
+            _tx = draw_p(_tx, r2y + 68, 28556942945362022, 7, 0, cok)
+            _tx = draw_p(_tx, r2y + 68, 31369205998253669, 7, 0, cok)
+            _tx = draw_p(_tx, r2y + 68, 9086726283734833, 7, 0, cok)
+            _tx = draw_p(_tx, r2y + 68, 13000764610145647, 7, 0, cok)
+            _tx = draw_p(_tx, r2y + 68, 46, 1, 0, cok)
+            uefi_set_clip(vx + 2, vy + 2, vw - 4, vh - 4)
+
+            aa_fill_rr(c2x, r2y, cw, ch, 12, card, 245)  aa_stroke_rr(c2x, r2y, cw, ch, 12, bd, 160)
+            uefi_set_clip(c2x + 2, r2y + 2, cw - 4, ch - 4)
+            aa_fill_circle(c2x + 20, r2y + 22, 5, cwn, 255)
+            let mut _tx = draw_p(c2x + 34, r2y + 14, 22637164040905324, 7, 1, fg)
+            _tx = draw_p(_tx, r2y + 14, 28464640026372915, 7, 1, fg)
+            _tx = draw_p(_tx, r2y + 14, 19175763880537697, 7, 1, fg)
+            let mut _tx = draw_p(c2x + 18, r2y + 44, 22062200796898592, 7, 0, mu)
+            _tx = draw_p(_tx, r2y + 44, 14430129960876387, 7, 0, mu)
+            _tx = draw_p(_tx, r2y + 44, 27430016496312363, 7, 0, mu)
+            _tx = draw_p(_tx, r2y + 44, 9126399468445805, 7, 0, mu)
+            _tx = draw_p(_tx, r2y + 44, 29676271640342574, 7, 0, mu)
+            let mut _tx = draw_p(c2x + 18, r2y + 68, 22360104101769074, 7, 0, cwn)
+            _tx = draw_p(_tx, r2y + 68, 27424463098229572, 7, 0, cwn)
+            _tx = draw_p(_tx, r2y + 68, 9123075046907944, 7, 0, cwn)
+            _tx = draw_p(_tx, r2y + 68, 24560148854893935, 7, 0, cwn)
+            _tx = draw_p(_tx, r2y + 68, 130178095327534, 6, 0, cwn)
+            uefi_set_clip(vx + 2, vy + 2, vw - 4, vh - 4)
+        }
+    } else if page == 1 {
+        draw_p(vx + 18, vy + 14, 331807406624, 5, 0, mu)
+        let mut lx = draw_mac(vx + 58, vy + 14, 0, 3, fg)
+        let mut _tx = draw_p(lx + 14, vy + 14, 20635883878297646, 7, 0, mu)
+        _tx = draw_p(_tx, vy + 14, 13561591940330784, 7, 0, mu)
+        _tx = draw_p(_tx, vy + 14, 138854021664, 5, 0, mu)
+        lx = draw_int(lx + 132, vy + 14, net_get_stat(1), 1, ac)
+        draw_p(lx + 10, vy + 14, 1381513760, 4, 0, mu)
+        draw_int(lx + 38, vy + 14, net_get_stat(3), 1, cok)
+
+        aa_fill_rr(vx + 14, vy + 42, vw - 28, vh - 56, 10, if theme == 3 { rgb(255, 255, 255) } else { rgb(10, 15, 26) }, 248)
+        aa_stroke_rr(vx + 14, vy + 42, vw - 28, vh - 56, 10, bd, 150)
+        if http_len > 0 {
+            draw_html_body(vx + 14, vy + 42, vw - 28, vh - 56, http_len, fg, ac, mu)
+        } else {
+            let mut _tx = draw_p(vx + 30, vy + 68, 18978023334944884, 7, 0, fg)
+            _tx = draw_p(_tx, vy + 68, 29384587122723872, 7, 0, fg)
+            _tx = draw_p(_tx, vy + 68, 27691690516311840, 7, 0, fg)
+            _tx = draw_p(_tx, vy + 68, 32784620938354976, 7, 0, fg)
+            _tx = draw_p(_tx, vy + 68, 29395939238094959, 7, 0, fg)
+            _tx = draw_p(_tx, vy + 68, 32123758737711979, 7, 0, fg)
+            _tx = draw_p(_tx, vy + 68, 9050382558061416, 7, 0, fg)
+            _tx = draw_p(_tx, vy + 68, 9331694342468128, 7, 0, fg)
+            _tx = draw_p(_tx, vy + 68, 13845248793784878, 7, 0, fg)
+            _tx = draw_p(_tx, vy + 68, 14137731906025520, 7, 0, fg)
+            _tx = draw_p(_tx, vy + 68, 10542, 2, 0, fg)
+            let mut _tx = draw_p(vx + 30, vy + 96, 23491548850123380, 7, 0, mu)
+            _tx = draw_p(_tx, vy + 96, 32405298020969504, 7, 0, mu)
+            _tx = draw_p(_tx, vy + 96, 27691691669286245, 7, 0, mu)
+            _tx = draw_p(_tx, vy + 96, 32758214325257296, 7, 0, mu)
+            _tx = draw_p(_tx, vy + 96, 9082302447495968, 7, 0, mu)
+            _tx = draw_p(_tx, vy + 96, 23717909459837000, 7, 0, mu)
+            _tx = draw_p(_tx, vy + 96, 23736601409564208, 7, 0, mu)
+            _tx = draw_p(_tx, vy + 96, 9054616907173196, 7, 0, mu)
+            _tx = draw_p(_tx, vy + 96, 9132979224077682, 7, 0, mu)
+            _tx = draw_p(_tx, vy + 96, 1768843041, 4, 0, mu)
+        }
+    } else if page == 2 {
+        let mut _tx = draw_p(vx + 20, vy + 18, 31654314495717422, 7, 1, fg)
+        _tx = draw_p(_tx, vy + 18, 15531907951373600, 7, 1, fg)
+        _tx = draw_p(_tx, vy + 18, 9098894330178888, 7, 1, fg)
+        _tx = draw_p(_tx, vy + 18, 31370666169344079, 7, 1, fg)
+        _tx = draw_p(_tx, vy + 18, 31653193547610729, 7, 1, fg)
+        _tx = draw_p(_tx, vy + 18, 31075635706162544, 7, 1, fg)
+        _tx = draw_p(_tx, vy + 18, 1768711538, 4, 1, fg)
+        let mut _tx = draw_p(vx + 20, vy + 46, 29667217716572274, 7, 0, mu)
+        _tx = draw_p(_tx, vy + 46, 28555912175119987, 7, 0, mu)
+        _tx = draw_p(_tx, vy + 46, 12420536170933365, 7, 0, mu)
+        _tx = draw_p(_tx, vy + 46, 32485579545408097, 7, 0, mu)
+        _tx = draw_p(_tx, vy + 46, 31075932859017262, 7, 0, mu)
+        _tx = draw_p(_tx, vy + 46, 13015095971955321, 7, 0, mu)
+        _tx = draw_p(_tx, vy + 46, 32762433410310261, 7, 0, mu)
+        _tx = draw_p(_tx, vy + 46, 15811116314620788, 7, 0, mu)
+        _tx = draw_p(_tx, vy + 46, 9123122240908905, 7, 0, mu)
+        _tx = draw_p(_tx, vy + 46, 31075686655545933, 7, 0, mu)
+        _tx = draw_p(_tx, vy + 46, 15256961425626437, 7, 0, mu)
+        _tx = draw_p(_tx, vy + 46, 4606254, 3, 0, mu)
+        aa_fill_rr(vx + 20, vy + 78, vw - 40, 194, 10, rgb(10, 15, 26), 245)
+        let mut _tx = draw_p(vx + 34, vy + 94, 28831533177596270, 7, 3, rgb(56, 189, 248))
+        _tx = draw_p(_tx, vy + 94, 11304217243164777, 7, 3, rgb(56, 189, 248))
+        _tx = draw_p(_tx, vy + 94, 909385851, 4, 3, rgb(56, 189, 248))
+        let mut _tx = draw_p(vx + 34, vy + 118, 9042521609758068, 7, 3, rgb(226, 232, 240))
+        _tx = draw_p(_tx, vy + 118, 9127550481625973, 7, 3, rgb(226, 232, 240))
+        _tx = draw_p(_tx, vy + 118, 468692312112, 5, 3, rgb(226, 232, 240))
+        let mut _tx = draw_p(vx + 34, vy + 142, 9042521609367410, 7, 3, rgb(251, 191, 36))
+        _tx = draw_p(_tx, vy + 142, 9122787183435825, 7, 3, rgb(251, 191, 36))
+        _tx = draw_p(_tx, vy + 142, 12998689281814560, 7, 3, rgb(251, 191, 36))
+        _tx = draw_p(_tx, vy + 142, 34657102398824491, 7, 3, rgb(251, 191, 36))
+        _tx = draw_p(_tx, vy + 142, 262536765565, 5, 3, rgb(251, 191, 36))
+        let mut _tx = draw_p(vx + 34, vy + 166, 9042521610023529, 7, 3, rgb(52, 211, 153))
+        _tx = draw_p(_tx, vy + 166, 31090256491586131, 7, 3, rgb(52, 211, 153))
+        _tx = draw_p(_tx, vy + 166, 33052557306637885, 7, 3, rgb(52, 211, 153))
+        _tx = draw_p(_tx, vy + 166, 13845257116262523, 7, 3, rgb(52, 211, 153))
+        _tx = draw_p(_tx, vy + 166, 35221945007175021, 7, 3, rgb(52, 211, 153))
+        _tx = draw_p(_tx, vy + 166, 41, 1, 3, rgb(52, 211, 153))
+        let mut _tx = draw_p(vx + 34, vy + 190, 9042521610151284, 7, 3, rgb(226, 232, 240))
+        _tx = draw_p(_tx, vy + 190, 504430993456, 5, 3, rgb(226, 232, 240))
+        draw_p(vx + 34, vy + 214, 125, 1, 3, rgb(56, 189, 248))
+    } else if page == 3 {
+        let mut _tx = draw_p(vx + 20, vy + 18, 24318390066112869, 7, 1, fg)
+        _tx = draw_p(_tx, vy + 18, 28182967212729192, 7, 1, fg)
+        _tx = draw_p(_tx, vy + 18, 30787916518334504, 7, 1, fg)
+        _tx = draw_p(_tx, vy + 18, 21508021368135800, 7, 1, fg)
+        _tx = draw_p(_tx, vy + 18, 15822166506613792, 7, 1, fg)
+        _tx = draw_p(_tx, vy + 18, 21514656823779433, 7, 1, fg)
+        _tx = draw_p(_tx, vy + 18, 32405091863786597, 7, 1, fg)
+        _tx = draw_p(_tx, vy + 18, 29225, 2, 1, fg)
+        let mut _tx = draw_p(vx + 20, vy + 52, 21785093902334240, 7, 0, fg)
+        _tx = draw_p(_tx, vy + 52, 23490457744143136, 7, 0, fg)
+        _tx = draw_p(_tx, vy + 52, 11317604588855408, 7, 0, fg)
+        _tx = draw_p(_tx, vy + 52, 33053978655796789, 7, 0, fg)
+        _tx = draw_p(_tx, vy + 52, 14390878267276320, 7, 0, fg)
+        _tx = draw_p(_tx, vy + 52, 27985188414234673, 7, 0, fg)
+        _tx = draw_p(_tx, vy + 52, 13009628283281490, 7, 0, fg)
+        _tx = draw_p(_tx, vy + 52, 33059514868641336, 7, 0, fg)
+        _tx = draw_p(_tx, vy + 52, 15798316187476835, 7, 0, fg)
+        _tx = draw_p(_tx, vy + 52, 138280843059, 5, 0, fg)
+        aa_fill_rr(vx + 20, vy + 76, 160, 13, 6, cok, 255)
+        aa_fill_rr(vx + 20, vy + 94, 190, 13, 6, ac, 210)
+        aa_fill_rr(vx + 20, vy + 112, 286, 13, 6, mu, 170)
+        let mut _tx = draw_p(vx + 20, vy + 142, 21780699965385826, 7, 0, fg)
+        _tx = draw_p(_tx, vy + 142, 32210691892195376, 7, 0, fg)
+        _tx = draw_p(_tx, vy + 142, 33834378777469027, 7, 0, fg)
+        _tx = draw_p(_tx, vy + 142, 30506424289211694, 7, 0, fg)
+        _tx = draw_p(_tx, vy + 142, 15816614040772732, 7, 0, fg)
+        _tx = draw_p(_tx, vy + 142, 9130848920739893, 7, 0, fg)
+        _tx = draw_p(_tx, vy + 142, 13010749269745767, 7, 0, fg)
+        _tx = draw_p(_tx, vy + 142, 12150841363279928, 7, 0, fg)
+        _tx = draw_p(_tx, vy + 142, 9143677870105376, 7, 0, fg)
+        _tx = draw_p(_tx, vy + 142, 925774646, 4, 0, fg)
+        aa_fill_rr(vx + 20, vy + 166, 224, 13, 6, cok, 255)
+        aa_fill_rr(vx + 20, vy + 184, 266, 13, 6, ac2, 210)
+        aa_fill_rr(vx + 20, vy + 202, 278, 13, 6, mu, 170)
+        let mut _tx = draw_p(vx + 20, vy + 232, 18981334766605172, 7, 0, fg)
+        _tx = draw_p(_tx, vy + 232, 27428916257910901, 7, 0, fg)
+        _tx = draw_p(_tx, vy + 232, 31080033429631287, 7, 0, fg)
+        _tx = draw_p(_tx, vy + 232, 9127540482912558, 7, 0, fg)
+        _tx = draw_p(_tx, vy + 232, 14109256440160380, 7, 0, fg)
+        _tx = draw_p(_tx, vy + 232, 9120875817218094, 7, 0, fg)
+        _tx = draw_p(_tx, vy + 232, 14973287460320800, 7, 0, fg)
+        _tx = draw_p(_tx, vy + 232, 21183367659397202, 7, 0, fg)
+        _tx = draw_p(_tx, vy + 232, 33059514868575798, 7, 0, fg)
+        _tx = draw_p(_tx, vy + 232, 14390580858467616, 7, 0, fg)
+        _tx = draw_p(_tx, vy + 232, 5063209, 3, 0, fg)
+        aa_fill_rr(vx + 20, vy + 256, 68, 13, 6, cok, 255)
+        aa_fill_rr(vx + 20, vy + 274, 206, 13, 6, ac, 210)
+        aa_fill_rr(vx + 20, vy + 292, 250, 13, 6, cwn, 210)
+    } else {
+        let mut _tx = draw_p(vx + 20, vy + 18, 20373342262878578, 7, 1, fg)
+        _tx = draw_p(_tx, vy + 18, 28464320771081542, 7, 1, fg)
+        _tx = draw_p(_tx, vy + 18, 20583216123638649, 7, 1, fg)
+        _tx = draw_p(_tx, vy + 18, 495874043251, 5, 1, fg)
+        for i in 0..6 {
+            let ry = vy + 50 + i * 44
+            aa_fill_rr(vx + 18, ry, vw - 36, 36, 9, card, 240)
+            let on = (drv & (1 << i)) != 0
+            if i == 0 { let mut _tx = draw_p(vx + 32, ry + 9, 20071928902660653, 7, 0, fg)
+_tx = draw_p(_tx, ry + 9, 27700495197172341, 7, 0, fg)
+_tx = draw_p(_tx, ry + 9, 28503118487450144, 7, 0, fg)
+_tx = draw_p(_tx, ry + 9, 12138919070024556, 7, 0, fg)
+_tx = draw_p(_tx, ry + 9, 29678500662109984, 7, 0, fg)
+_tx = draw_p(_tx, ry + 9, 12138893031785313, 7, 0, fg)
+_tx = draw_p(_tx, ry + 9, 6514789, 3, 0, fg) }
+            else if i == 1 { let mut _tx = draw_p(vx + 32, ry + 9, 24001541197286245, 7, 0, fg)
+_tx = draw_p(_tx, ry + 9, 34166702697767968, 7, 0, fg)
+_tx = draw_p(_tx, ry + 9, 20669102585815120, 7, 0, fg)
+_tx = draw_p(_tx, ry + 9, 32210693220691820, 7, 0, fg) }
+            else if i == 2 { let mut _tx = draw_p(vx + 32, ry + 9, 13856256529157453, 7, 0, fg)
+_tx = draw_p(_tx, ry + 9, 31372860893178656, 7, 0, fg)
+_tx = draw_p(_tx, ry + 9, 24001541197287535, 7, 0, fg)
+_tx = draw_p(_tx, ry + 9, 29676318751858731, 7, 0, fg)
+_tx = draw_p(_tx, ry + 9, 9080185553235277, 7, 0, fg)
+_tx = draw_p(_tx, ry + 9, 28556934422483027, 7, 0, fg)
+_tx = draw_p(_tx, ry + 9, 12082, 2, 0, fg) }
+            else if i == 3 { let mut _tx = draw_p(vx + 32, ry + 9, 19499054339019586, 7, 0, fg)
+_tx = draw_p(_tx, ry + 9, 14178512808136786, 7, 0, fg)
+_tx = draw_p(_tx, ry + 9, 22329222568561696, 7, 0, fg)
+_tx = draw_p(_tx, ry + 9, 20388739983360879, 7, 0, fg)
+_tx = draw_p(_tx, ry + 9, 31090282282642533, 7, 0, fg)
+_tx = draw_p(_tx, ry + 9, 114, 1, 0, fg) }
+            else if i == 4 { let mut _tx = draw_p(vx + 32, ry + 9, 23192417190561345, 7, 0, fg)
+_tx = draw_p(_tx, ry + 9, 23700188427347297, 7, 0, fg)
+_tx = draw_p(_tx, ry + 9, 28199550299239525, 7, 0, fg)
+_tx = draw_p(_tx, ry + 9, 13304526306374757, 7, 0, fg)
+_tx = draw_p(_tx, ry + 9, 9051477251809094, 7, 0, fg)
+_tx = draw_p(_tx, ry + 9, 21289, 2, 0, fg) }
+            else { let mut _tx = draw_p(vx + 32, ry + 9, 23192417190561140, 7, 0, fg)
+_tx = draw_p(_tx, ry + 9, 29384939730727968, 7, 0, fg)
+_tx = draw_p(_tx, ry + 9, 12138901742493739, 7, 0, fg)
+_tx = draw_p(_tx, ry + 9, 9099847338568480, 7, 0, fg)
+_tx = draw_p(_tx, ry + 9, 20358919421438021, 7, 0, fg)
+_tx = draw_p(_tx, ry + 9, 19783922138107945, 7, 0, fg) }
+            aa_fill_circle(vx + vw - 36, ry + 18, 5, if on { cok } else { mu }, 255)
+        }
+    }
+    uefi_clear_clip()
+}
+
+fn draw_app_terminal(wx: i64, wy: i64, ww: i64, wh: i64, theme: i64, focused: i64, tlen: i64, cmd_len: i64, mx: i64, my: i64) -> void {
+    draw_win_frame(wx, wy, ww, wh, theme, focused, mx, my)
+    uefi_set_clip(wx + 82, wy + 4, ww - 94, 34)
+    let mut _tx = draw_p(wx + 86, wy + 13, 31654314499138930, 7, 1, th_fg(theme))
+    _tx = draw_p(_tx, wy + 13, 30716095029583986, 7, 1, th_fg(theme))
+    _tx = draw_p(_tx, wy + 13, 31366267502884206, 7, 1, th_fg(theme))
+    _tx = draw_p(_tx, wy + 13, 117988442930723, 6, 1, th_fg(theme))
+    uefi_set_clip(wx + 2, wy + 44, ww - 4, wh - 46)
+
+    let bx = wx + 14  let by = wy + 52  let bw = ww - 28  let bh = wh - 106
+    aa_fill_rr(bx, by, bw, bh, 10, rgb(9, 13, 22), 252)
+    aa_stroke_rr(bx, by, bw, bh, 10, th_border(theme), 150)
+
+    let max_lines = (bh - 18) / 18
     let mut total_lines = 0
     for i in 0..tlen { if uefi_mem_r8(32768 + i) == 10 { total_lines += 1 } }
     let skip = if total_lines > max_lines { total_lines - max_lines } else { 0 }
 
-    let mut cur_line = 0
-    let mut p = 0
-    let mut ry = by + 14
+    let mut cur_line = 0  let mut p = 0  let mut ry = by + 10
     while p < tlen {
         let st_p = p
         while p < tlen && uefi_mem_r8(32768 + p) != 10 { p += 1 }
-        if cur_line >= skip && ry + 18 < by + bh {
-            let lcol = if uefi_mem_r8(32768 + st_p) == 35 { rgb(56, 189, 248) } else { rgb(214, 228, 244) }
-            draw_ram_str(bx + 16, ry, 32768 + st_p, p - st_p, 3, lcol, bw - 32)
-            ry += 19
+        if cur_line >= skip && ry + 16 < by + bh {
+            let c0 = uefi_mem_r8(32768 + st_p)
+            let lcol = if c0 == 35 { rgb(56, 189, 248) } else if c0 == 62 { rgb(52, 211, 153) } else { rgb(214, 228, 244) }
+            draw_ram_str(bx + 12, ry, 32768 + st_p, p - st_p, 3, lcol, bw - 24)
+            ry += 18
         }
-        cur_line += 1
-        p += 1
+        cur_line += 1  p += 1
     }
 
-    // Modern rounded command input bar
-    let iy = wy + wh - 48
-    aa_fill_rr(bx, iy, bw, 36, 10, rgb(14, 20, 34), 252)
-    aa_stroke_rr(bx, iy, bw, 36, 10, th_accent(theme), 180)
-
-    let mut _tx = draw_p(bx + 14, iy + 10, 32210671827447925, 7, 3, rgb(52, 211, 153))
-    _tx = draw_p(_tx, iy + 10, 31080235881102883, 7, 3, rgb(52, 211, 153))
-    let cx = draw_ram_str(bx + 136, iy + 10, 41000, cmd_len, 3, rgb(248, 250, 252), bw - 160)
-    aa_fill_rr(cx + 3, iy + 9, 8, 18, 2, th_accent(theme), 235)
+    let iy = wy + wh - 46
+    aa_fill_rr(bx, iy, bw, 34, 9, rgb(14, 20, 34), 252)
+    aa_stroke_rr(bx, iy, bw, 34, 9, if focused == 1 { th_accent(theme) } else { th_border(theme) }, 190)
+    draw_p(bx + 12, iy + 9, 483006507811, 5, 3, rgb(52, 211, 153))
+    let cx = draw_ram_str(bx + 60, iy + 9, 41000, cmd_len, 3, rgb(248, 250, 252), bw - 78)
+    if focused == 1 { aa_fill_rr(cx + 2, iy + 8, 7, 17, 2, th_accent(theme), 235) }
+    uefi_clear_clip()
 }
 
-// ============================================================================
-// APP 2: Files — Modern Finder-Style FAT32 Volume Browser with Live Hover
-// ============================================================================
-fn draw_app_files(wx: i64, wy: i64, ww: i64, wh: i64, theme: i64, list_len: i64, mx: i64, my: i64) -> void {
-    draw_win_frame(wx, wy, ww, wh, theme, mx, my)
-    let fg = th_fg(theme)
-    let mu = th_muted(theme)
-    let card = th_card_bg(theme)
-    let chov = th_card_hov(theme)
-    let bd = th_border(theme)
+fn draw_app_files(wx: i64, wy: i64, ww: i64, wh: i64, theme: i64, focused: i64, list_len: i64, mx: i64, my: i64) -> void {
+    draw_win_frame(wx, wy, ww, wh, theme, focused, mx, my)
+    let fg = th_fg(theme)  let mu = th_muted(theme)  let card = th_card_bg(theme)
+    let chov = th_card_hov(theme)  let bd = th_border(theme)
+    uefi_set_clip(wx + 82, wy + 4, ww - 94, 34)
+    let mut _tx = draw_p(wx + 86, wy + 13, 19819162649174048, 7, 1, fg)
+    _tx = draw_p(_tx, wy + 13, 12701697193625161, 7, 1, fg)
+    _tx = draw_p(_tx, wy + 13, 9084445654200864, 7, 1, fg)
+    _tx = draw_p(_tx, wy + 13, 24329359614371104, 7, 1, fg)
+    _tx = draw_p(_tx, wy + 13, 2633513, 3, 1, fg)
+    uefi_set_clip(wx + 2, wy + 44, ww - 4, wh - 46)
 
-    let mut _tx = draw_p(wx + 88, wy + 14, 19819162649174048, 7, 1, fg)
-    _tx = draw_p(_tx, wy + 14, 12701697193625161, 7, 1, fg)
-    _tx = draw_p(_tx, wy + 14, 9084445654200864, 7, 1, fg)
-    _tx = draw_p(_tx, wy + 14, 24329359614371104, 7, 1, fg)
-    _tx = draw_p(_tx, wy + 14, 2633513, 3, 1, fg)
+    aa_fill_rr(wx + 16, wy + 52, ww - 32, 38, 10, th_glass(theme), 224)
+    aa_stroke_rr(wx + 16, wy + 52, ww - 32, 38, 10, bd, 150)
+    let mut _tx = draw_p(wx + 28, wy + 63, 19775078261727279, 7, 0, mu)
+    _tx = draw_p(_tx, wy + 63, 9042521741290601, 7, 0, mu)
+    _tx = draw_p(_tx, wy + 63, 27983809595665509, 7, 0, mu)
+    _tx = draw_p(_tx, wy + 63, 9135219888448617, 7, 0, mu)
+    _tx = draw_p(_tx, wy + 63, 32686734489710709, 7, 0, mu)
+    _tx = draw_p(_tx, wy + 63, 121407069766953, 6, 0, mu)
+    let nfx = wx + ww - 208
+    let rfx = wx + ww - 108
+    let nfhov = focused == 1 && mx >= nfx && mx <= nfx + 92 && my >= wy + 57 && my <= wy + 85
+    let rfhov = focused == 1 && mx >= rfx && mx <= rfx + 84 && my >= wy + 57 && my <= wy + 85
+    aa_fill_rr(nfx, wy + 57, 92, 28, 8, if nfhov { rgb(22, 163, 74) } else { rgb(16, 185, 129) }, 255)
+    let mut _tx = draw_p(nfx + 14, wy + 63, 12138945080401966, 7, 1, rgb(255, 255, 255))
+    _tx = draw_p(_tx, wy + 63, 7368299, 3, 1, rgb(255, 255, 255))
+    aa_fill_rr(rfx, wy + 57, 84, 28, 8, if rfhov { rgb(59, 130, 246) } else { rgb(37, 99, 235) }, 255)
+    draw_p(rfx + 16, wy + 63, 23192438770594664, 7, 1, rgb(255, 255, 255))
 
-    // Sub-header bar (y = wy + 54, h = 40)
-    aa_fill_rr(wx + 20, wy + 54, ww - 40, 40, 10, th_glass(theme), 220)
-    aa_stroke_rr(wx + 20, wy + 54, ww - 40, 40, 10, bd, 150)
-
-    let mut _tx = draw_p(wx + 36, wy + 66, 21796123361688096, 7, 0, mu)
-    _tx = draw_p(_tx, wy + 66, 13264646255953222, 7, 0, mu)
-    _tx = draw_p(_tx, wy + 66, 20652484616605772, 7, 0, mu)
-    _tx = draw_p(_tx, wy + 66, 19526528875119967, 7, 0, mu)
-    _tx = draw_p(_tx, wy + 66, 23460637497969961, 7, 0, mu)
-    _tx = draw_p(_tx, wy + 66, 9042521822863392, 7, 0, mu)
-    _tx = draw_p(_tx, wy + 66, 18978023334944865, 7, 0, mu)
-    _tx = draw_p(_tx, wy + 66, 31095427502271589, 7, 0, mu)
-    _tx = draw_p(_tx, wy + 66, 9135219888448617, 7, 0, mu)
-    _tx = draw_p(_tx, wy + 66, 32686734489710709, 7, 0, mu)
-    _tx = draw_p(_tx, wy + 66, 121407004764532, 6, 0, mu)
-    let rfx = wx + ww - 120
-    let rfhov = mx >= rfx && mx <= rfx + 90 && my >= wy + 60 && my <= wy + 88
-    aa_fill_rr(rfx, wy + 60, 90, 28, 8, if rfhov { rgb(59, 130, 246) } else { rgb(37, 99, 235) }, 255)
-
-    draw_p(rfx + 20, wy + 66, 23192438770594664, 7, 1, rgb(255, 255, 255))
-
-    // Clickable hoverable file rows (y = wy + 106 + row * 40, h = 34)
-    let mut row = 0
-    let mut p = 0
-    while p < list_len && row < 10 {
+    let mut row = 0  let mut p = 0
+    let max_rows = (wh - 114) / 38
+    while p < list_len && row < max_rows {
         let st_p = p
         while p < list_len && uefi_mem_r8(16384 + p) != 10 { p += 1 }
         let fl = p - st_p
         if fl > 0 && !(fl == 1 && uefi_mem_r8(16384 + st_p) == 46) &&
            !(fl == 2 && uefi_mem_r8(16384 + st_p) == 46 && uefi_mem_r8(16384 + st_p + 1) == 46) {
-            let ry = wy + 106 + row * 40
-            let rhov = mx >= wx + 20 && mx <= wx + ww - 20 && my >= ry && my <= ry + 34
-            aa_fill_rr(wx + 20, ry, ww - 40, 34, 9, if rhov { chov } else { card }, 240)
-            aa_stroke_rr(wx + 20, ry, ww - 40, 34, 9, if rhov { th_accent(theme) } else { bd }, if rhov { 170 } else { 110 })
-            aa_fill_rr(wx + 32, ry + 7, 36, 20, 6, rgb(245, 158, 11), 48)
-
-            draw_p(wx + 38, ry + 9, 4604244, 3, 1, th_warn(theme))
-            draw_ram_str(wx + 80, ry + 9, 16384 + st_p, fl, 0, fg, ww - 240)
-
-            draw_p(wx + ww - 122, ry + 9, 22360104101752126, 7, 0, if rhov { th_accent(theme) } else { mu })
+            let ry = wy + 100 + row * 38
+            let rhov = focused == 1 && mx >= wx + 16 && mx <= wx + ww - 16 && my >= ry && my <= ry + 32
+            aa_fill_rr(wx + 16, ry, ww - 32, 32, 8, if rhov { chov } else { card }, 242)
+            aa_stroke_rr(wx + 16, ry, ww - 32, 32, 8, if rhov { th_accent(theme) } else { bd }, if rhov { 170 } else { 100 })
+            aa_fill_rr(wx + 26, ry + 6, 36, 20, 6, rgb(245, 158, 11), 46)
+            draw_p(wx + 32, ry + 8, 4604244, 3, 1, th_warn(theme))
+            draw_ram_str(wx + 72, ry + 8, 16384 + st_p, fl, 0, fg, ww - 220)
+            let dx = wx + ww - 72
+            let dhov = focused == 1 && mx >= dx && mx <= dx + 48 && my >= ry + 4 && my <= ry + 28
+            aa_fill_rr(dx, ry + 4, 48, 24, 6, if dhov { rgb(239, 68, 68) } else { rgb(220, 38, 38) }, if dhov { 245 } else { 70 })
+            draw_p(dx + 12, ry + 8, 4482412, 3, 0, if dhov { rgb(255, 255, 255) } else { rgb(248, 113, 113) })
             row += 1
         }
         p += 1
     }
+    uefi_clear_clip()
 }
 
-// ============================================================================
-// APP 3: punkEdit Studio — Modern Code & Text Editor with FAT32 Save
-// ============================================================================
-fn draw_app_editor(wx: i64, wy: i64, ww: i64, wh: i64, theme: i64, elen: i64, saved_ok: i64, mx: i64, my: i64) -> void {
-    draw_win_frame(wx, wy, ww, wh, theme, mx, my)
-    let fg = th_fg(theme)
-    let mu = th_muted(theme)
-    let ac = th_accent(theme)
-    let cok = th_ok(theme)
-    let bd = th_border(theme)
+fn draw_app_editor(wx: i64, wy: i64, ww: i64, wh: i64, theme: i64, focused: i64, elen: i64, out_len: i64, saved_ok: i64, mx: i64, my: i64) -> void {
+    draw_win_frame(wx, wy, ww, wh, theme, focused, mx, my)
+    let fg = th_fg(theme)  let mu = th_muted(theme)  let ac = th_accent(theme)
+    let cok = th_ok(theme)  let bd = th_border(theme)
+    uefi_set_clip(wx + 82, wy + 4, ww - 94, 34)
+    let mut _tx = draw_p(wx + 86, wy + 13, 31654314498409541, 7, 1, fg)
+    _tx = draw_p(_tx, wy + 13, 137978781728, 5, 1, fg)
+    draw_ram_str(wx + 178, wy + 13, 29000, 32, 1, ac, ww - 200)
+    uefi_set_clip(wx + 2, wy + 44, ww - 4, wh - 46)
 
-    let mut _tx = draw_p(wx + 88, wy + 14, 31654314498155625, 7, 1, fg)
-    _tx = draw_p(_tx, wy + 14, 32686640106660969, 7, 1, fg)
-    _tx = draw_p(_tx, wy + 14, 122183769464864, 6, 1, fg)
-    draw_ram_str(wx + 236, wy + 14, 29000, 32, 1, ac, 280)
-
-    // Action Toolbar (y = wy + 54, h = 32)
-    let ty = wy + 54
-    let h_save = mx >= wx + 20 && mx <= wx + 150 && my >= ty && my <= ty + 32
-    let h_load = mx >= wx + 160 && mx <= wx + 306 && my >= ty && my <= ty + 32
-    let h_clr  = mx >= wx + 316 && mx <= wx + 394 && my >= ty && my <= ty + 32
-    aa_fill_rr(wx + 20, ty, 130, 32, 8, if h_save { rgb(22, 163, 74) } else { rgb(16, 185, 129) }, 255)
-
-    let mut _tx = draw_p(wx + 38, ty + 8, 23469584197645423, 7, 1, rgb(255, 255, 255))
-    _tx = draw_p(_tx, ty + 8, 138586714987, 5, 1, rgb(255, 255, 255))
-    aa_fill_rr(wx + 160, ty, 146, 32, 8, if h_load { rgb(59, 130, 246) } else { rgb(37, 99, 235) }, 255)
-
-    let mut _tx = draw_p(wx + 178, ty + 8, 22360104101762917, 7, 1, rgb(255, 255, 255))
-    _tx = draw_p(_tx, ty + 8, 465524714853, 5, 1, rgb(255, 255, 255))
-    aa_fill_rr(wx + 316, ty, 78, 32, 8, if h_clr { th_card_hov(theme) } else { th_card_bg(theme) }, 255)
-    aa_stroke_rr(wx + 316, ty, 78, 32, 8, bd, 160)
-
-    draw_p(wx + 338, ty + 8, 289581392242, 5, 0, fg)
+    let ty = wy + 52
+    let h_run  = focused == 1 && mx >= wx + 16  && mx <= wx + 114 && my >= ty && my <= ty + 32
+    let h_save = focused == 1 && mx >= wx + 122 && mx <= wx + 224 && my >= ty && my <= ty + 32
+    let h_demo = focused == 1 && mx >= wx + 232 && mx <= wx + 344 && my >= ty && my <= ty + 32
+    let h_clr  = focused == 1 && mx >= wx + 352 && mx <= wx + 422 && my >= ty && my <= ty + 32
+    aa_fill_rr(wx + 16, ty, 98, 32, 8, if h_run { rgb(16, 185, 129) } else { rgb(5, 150, 105) }, 255)
+    draw_p(wx + 34, ty + 8, 354157469758, 5, 1, rgb(255, 255, 255))
+    aa_fill_rr(wx + 122, ty, 102, 32, 8, if h_save { rgb(59, 130, 246) } else { rgb(37, 99, 235) }, 255)
+    draw_p(wx + 144, ty + 8, 1398896229, 4, 1, rgb(255, 255, 255))
+    aa_fill_rr(wx + 232, ty, 112, 32, 8, if h_demo { th_card_hov(theme) } else { th_card_bg(theme) }, 255)
+    aa_stroke_rr(wx + 232, ty, 112, 32, 8, bd, 160)
+    let mut _tx = draw_p(wx + 244, ty + 8, 19216496759558222, 7, 0, fg)
+    _tx = draw_p(_tx, ty + 8, 75, 1, 0, fg)
+    aa_fill_rr(wx + 352, ty, 70, 32, 8, if h_clr { th_card_hov(theme) } else { th_card_bg(theme) }, 255)
+    aa_stroke_rr(wx + 352, ty, 70, 32, 8, bd, 160)
+    draw_p(wx + 370, ty + 8, 289581392242, 5, 0, fg)
     if saved_ok == 1 {
-        aa_fill_rr(wx + 408, ty + 2, 148, 28, 14, rgb(16, 185, 129), 42)
-
-        let mut _tx = draw_p(wx + 422, ty + 8, 23469584202080372, 7, 1, cok)
-        _tx = draw_p(_tx, ty + 8, 31279208530719538, 7, 1, cok)
+        aa_fill_rr(wx + 432, ty + 2, 136, 28, 14, rgb(16, 185, 129), 42)
+        let mut _tx = draw_p(wx + 446, ty + 8, 23469584202080326, 7, 1, cok)
+        _tx = draw_p(_tx, ty + 8, 1096037170, 4, 1, cok)
     }
 
-    // Editor Canvas (crisp DejaVu Sans Mono 13px)
-    let ex = wx + 20
-    let ey = wy + 96
-    let ew = ww - 40
-    let eh = wh - 134
-    aa_fill_rr(ex, ey, ew, eh, 12, rgb(10, 14, 24), 252)
-    aa_stroke_rr(ex, ey, ew, eh, 12, bd, 160)
-    uefi_blend_rect(ex + 46, ey + 6, 1, eh - 12, bd, 110)
-
-    let mut line = 1
-    let mut p = 0
-    let mut ry = ey + 14
-    while p <= elen && ry + 18 < ey + eh {
-        draw_int(ex + 12, ry, line, 3, rgb(100, 116, 139))
-        let st_p = p
-        while p < elen && uefi_mem_r8(20480 + p) != 10 { p += 1 }
-        draw_ram_str(ex + 58, ry, 20480 + st_p, p - st_p, 3, rgb(226, 232, 240), ew - 72)
-        ry += 20
-        line += 1
-        p += 1
+    let ex = wx + 16  let ey = wy + 92  let ew = ww - 32
+    let con_h = 98
+    let eh = wh - 92 - con_h - 24
+    if eh > 60 {
+        aa_fill_rr(ex, ey, ew, eh, 10, rgb(10, 14, 24), 252)
+        aa_stroke_rr(ex, ey, ew, eh, 10, bd, 160)
+        uefi_blend_rect(ex + 42, ey + 6, 1, eh - 12, bd, 100)
+        let mut line = 1  let mut p = 0  let mut ry = ey + 8
+        while p <= elen && ry + 16 < ey + eh {
+            draw_int(ex + 10, ry, line, 3, rgb(100, 116, 139))
+            let st_p = p
+            while p < elen && uefi_mem_r8(20480 + p) != 10 { p += 1 }
+            draw_ram_str(ex + 52, ry, 20480 + st_p, p - st_p, 3, rgb(226, 232, 240), ew - 64)
+            ry += 17  line += 1  p += 1
+        }
     }
 
-    // Status footer
-    let sy = wy + wh - 28
-
-    let mut _tx = draw_p(wx + 24, sy, 23777421683614825, 7, 0, mu)
-    _tx = draw_p(_tx, sy, 32199625174448416, 7, 0, mu)
-    _tx = draw_p(_tx, sy, 32773282229152116, 7, 0, mu)
-    _tx = draw_p(_tx, sy, 9042916741760366, 7, 0, mu)
-    _tx = draw_p(_tx, sy, 32762638138482754, 7, 0, mu)
-    _tx = draw_p(_tx, sy, 27412385890328931, 7, 0, mu)
-    _tx = draw_p(_tx, sy, 28464652911407215, 7, 0, mu)
-    _tx = draw_p(_tx, sy, 32216126165360764, 7, 0, mu)
-    _tx = draw_p(_tx, sy, 9042669132342643, 7, 0, mu)
-    _tx = draw_p(_tx, sy, 14880, 2, 0, mu)
-    draw_int(wx + 436, sy, elen, 1, ac)
+    let cy = wy + wh - con_h - 14
+    aa_fill_rr(ex, cy, ew, con_h, 10, rgb(7, 11, 20), 252)
+    aa_stroke_rr(ex, cy, ew, con_h, 10, cok, 120)
+    let mut _tx = draw_p(ex + 12, cy + 8, 22365666123543584, 7, 1, cok)
+    _tx = draw_p(_tx, cy + 8, 18981343613381733, 7, 1, cok)
+    _tx = draw_p(_tx, cy + 8, 9051477907760484, 7, 1, cok)
+    _tx = draw_p(_tx, cy + 8, 28258978386441582, 7, 1, cok)
+    _tx = draw_p(_tx, cy + 8, 30153322265863538, 7, 1, cok)
+    _tx = draw_p(_tx, cy + 8, 31650977461662249, 7, 1, cok)
+    _tx = draw_p(_tx, cy + 8, 58, 1, 1, cok)
+    if out_len > 0 {
+        let mut p = 0  let mut ry = cy + 30
+        while p < out_len && ry + 16 < cy + con_h {
+            let st_p = p
+            while p < out_len && uefi_mem_r8(10240 + p) != 10 { p += 1 }
+            draw_ram_str(ex + 14, ry, 10240 + st_p, p - st_p, 3, rgb(167, 243, 208), ew - 28)
+            ry += 18  p += 1
+        }
+    } else {
+        let mut _tx = draw_p(ex + 14, cy + 36, 18978023334944807, 7, 3, mu)
+        _tx = draw_p(_tx, cy + 36, 23210063938070304, 7, 3, mu)
+        _tx = draw_p(_tx, cy + 36, 27411303608164468, 7, 3, mu)
+        _tx = draw_p(_tx, cy + 36, 31279342598579061, 7, 3, mu)
+        _tx = draw_p(_tx, cy + 36, 32762287364794739, 7, 3, mu)
+        _tx = draw_p(_tx, cy + 36, 9058259678470256, 7, 3, mu)
+        _tx = draw_p(_tx, cy + 36, 32210637436316960, 7, 3, mu)
+        _tx = draw_p(_tx, cy + 36, 31069400051639660, 7, 3, mu)
+        _tx = draw_p(_tx, cy + 36, 34094109378701668, 7, 3, mu)
+        _tx = draw_p(_tx, cy + 36, 28464640026372943, 7, 3, mu)
+        _tx = draw_p(_tx, cy + 36, 21281, 2, 3, mu)
+    }
+    uefi_clear_clip()
 }
 
-// ============================================================================
-// APP 4: System Monitor — Modern Hardware Telemetry Dashboard
-// ============================================================================
-fn draw_app_monitor(wx: i64, wy: i64, ww: i64, wh: i64, theme: i64, w: i64, h: i64, drv: i64, tick: i64, mx: i64, my: i64) -> void {
-    draw_win_frame(wx, wy, ww, wh, theme, mx, my)
-    let fg = th_fg(theme)
-    let mu = th_muted(theme)
-    let ac = th_accent(theme)
-    let cok = th_ok(theme)
-    let cwn = th_warn(theme)
-    let card = th_card_bg(theme)
-    let bd = th_border(theme)
+fn draw_app_monitor(wx: i64, wy: i64, ww: i64, wh: i64, theme: i64, focused: i64, w: i64, h: i64, drv: i64, tick: i64, mx: i64, my: i64) -> void {
+    draw_win_frame(wx, wy, ww, wh, theme, focused, mx, my)
+    let fg = th_fg(theme)  let mu = th_muted(theme)  let ac = th_accent(theme)
+    let cok = th_ok(theme)  let cwn = th_warn(theme)  let card = th_card_bg(theme)  let bd = th_border(theme)
+    uefi_set_clip(wx + 82, wy + 4, ww - 94, 34)
+    let mut _tx = draw_p(wx + 86, wy + 13, 23495959847988512, 7, 1, fg)
+    _tx = draw_p(_tx, wy + 13, 21796093213044594, 7, 1, fg)
+    _tx = draw_p(_tx, wy + 13, 9049119551222635, 7, 1, fg)
+    _tx = draw_p(_tx, wy + 13, 9092280113784677, 7, 1, fg)
+    _tx = draw_p(_tx, wy + 13, 114, 1, 1, fg)
+    uefi_set_clip(wx + 2, wy + 44, ww - 4, wh - 46)
 
-    let mut _tx = draw_p(wx + 88, wy + 14, 23495959847988512, 7, 1, fg)
-    _tx = draw_p(_tx, wy + 14, 21796093213044594, 7, 1, fg)
-    _tx = draw_p(_tx, wy + 14, 9042577439345769, 7, 1, fg)
-    _tx = draw_p(_tx, wy + 14, 33325236579562084, 7, 1, fg)
-    _tx = draw_p(_tx, wy + 14, 33602666179351653, 7, 1, fg)
-    _tx = draw_p(_tx, wy + 14, 30510818012721785, 7, 1, fg)
+    let cw = (ww - 56) / 3
+    aa_fill_rr(wx + 16, wy + 54, cw, 82, 11, card, 245)  aa_stroke_rr(wx + 16, wy + 54, cw, 82, 11, bd, 150)
+    let mut _tx = draw_p(wx + 28, wy + 64, 20071928903788915, 7, 0, mu)
+    _tx = draw_p(_tx, wy + 64, 1886151033, 4, 0, mu)
+    let mut kx = draw_int(wx + 28, wy + 88, w, 1, fg)
+    kx = draw_ch_aa(kx + 2, wy + 88, 120, 1, ac)
+    draw_int(kx + 2, wy + 88, h, 1, fg)
+    let mut _tx = draw_p(wx + 28, wy + 112, 20361994404915568, 7, 0, ac)
+    _tx = draw_p(_tx, wy + 112, 9054616805646403, 7, 0, ac)
+    _tx = draw_p(_tx, wy + 112, 1633904741, 4, 0, ac)
 
-    let cw = (ww - 64) / 3
-    // KPI 1: Display
-    aa_fill_rr(wx + 20, wy + 60, cw, 96, 12, card, 245)
-    aa_stroke_rr(wx + 20, wy + 60, cw, 96, 12, bd, 160)
+    let m2x = wx + 28 + cw
+    aa_fill_rr(m2x, wy + 54, cw, 82, 11, card, 245)  aa_stroke_rr(m2x, wy + 54, cw, 82, 11, bd, 150)
+    let mut _tx = draw_p(m2x + 12, wy + 64, 21222165406116896, 7, 0, mu)
+    _tx = draw_p(_tx, wy + 64, 5390669, 3, 0, mu)
+    let mut _tx = draw_p(m2x + 12, wy + 88, 14132255421841952, 7, 1, cok)
+    _tx = draw_p(_tx, wy + 88, 47417347034434, 6, 1, cok)
+    let mut _tx = draw_p(m2x + 12, wy + 112, 25444290069022531, 7, 0, mu)
+    _tx = draw_p(_tx, wy + 112, 9059015140335988, 7, 0, mu)
+    _tx = draw_p(_tx, wy + 112, 26979, 2, 0, mu)
 
-    let mut _tx = draw_p(wx + 36, wy + 72, 24001541197285199, 7, 0, mu)
-    _tx = draw_p(_tx, wy + 72, 22553476335890540, 7, 0, mu)
-    _tx = draw_p(_tx, wy + 72, 24953, 2, 0, mu)
-    let mut kx = draw_int(wx + 36, wy + 98, w, 2, fg)
-    kx = draw_ch_aa(kx + 2, wy + 98, 120, 2, ac)
-    draw_int(kx + 2, wy + 98, h, 2, fg)
+    let m3x = wx + 40 + cw * 2
+    aa_fill_rr(m3x, wy + 54, cw, 82, 11, card, 245)  aa_stroke_rr(m3x, wy + 54, cw, 82, 11, bd, 150)
+    let mut _tx = draw_p(m3x + 12, wy + 64, 19549765120454245, 7, 0, mu)
+    _tx = draw_p(_tx, wy + 64, 32686643927274072, 7, 0, mu)
+    let mut nx = draw_int(m3x + 12, wy + 88, net_get_stat(1), 1, cwn)
+    nx = draw_ch_aa(nx + 6, wy + 88, 47, 1, mu)
+    draw_int(nx + 6, wy + 88, net_get_stat(3), 1, cok)
+    draw_mac(m3x + 12, wy + 112, 0, 3, mu)
 
-    let mut _tx = draw_p(wx + 36, wy + 132, 14410394318238752, 7, 0, ac)
-    _tx = draw_p(_tx, wy + 132, 23769746579353452, 7, 0, ac)
-    _tx = draw_p(_tx, wy + 132, 31369204902937705, 7, 0, ac)
-    _tx = draw_p(_tx, wy + 132, 32199625169453941, 7, 0, ac)
-    _tx = draw_p(_tx, wy + 132, 1920167794, 4, 0, ac)
-
-    // KPI 2: Memory
-    let m2x = wx + 32 + cw
-    aa_fill_rr(m2x, wy + 60, cw, 96, 12, card, 245)
-    aa_stroke_rr(m2x, wy + 60, cw, 96, 12, bd, 160)
-
-    let mut _tx = draw_p(m2x + 16, wy + 72, 21222165406116896, 7, 0, mu)
-    _tx = draw_p(_tx, wy + 72, 23152747598258242, 7, 0, mu)
-    _tx = draw_p(_tx, wy + 72, 107079631271270, 6, 0, mu)
-    let mut rx = draw_p(m2x + 16, wy + 98, 55204125548587, 6, 2, fg) // "256K +"
-    rx = draw_int(rx + 4, wy + 98, (w * h * 4) / 1048576, 2, cok)
-    draw_p(rx + 2, wy + 98, 19778, 2, 2, cok)
-
-    let mut _tx = draw_p(m2x + 16, wy + 132, 25444290069022531, 7, 0, mu)
-    _tx = draw_p(_tx, wy + 132, 9042577439347572, 7, 0, mu)
-    _tx = draw_p(_tx, wy + 132, 27431068724383813, 7, 0, mu)
-    _tx = draw_p(_tx, wy + 132, 3355179, 3, 0, mu)
-
-    // KPI 3: Network
-    let m3x = wx + 44 + cw * 2
-    aa_fill_rr(m3x, wy + 60, cw, 96, 12, card, 245)
-    aa_stroke_rr(m3x, wy + 60, cw, 96, 12, bd, 160)
-
-    let mut _tx = draw_p(m3x + 16, wy + 72, 19499054338887248, 7, 0, mu)
-    _tx = draw_p(_tx, wy + 72, 9083565524742766, 7, 0, mu)
-    _tx = draw_p(_tx, wy + 72, 25972, 2, 0, mu)
-    let mut nx = draw_p(m3x + 16, wy + 98, 5527610, 3, 2, fg)
-    nx = draw_int(nx + 4, wy + 98, net_get_stat(1), 2, cwn)
-    nx = draw_p(nx + 14, wy + 98, 5396538, 3, 2, fg)
-    draw_int(nx + 4, wy + 98, net_get_stat(3), 2, cok)
-    draw_mac(m3x + 16, wy + 132, 0, 3, mu)
-
-    // Smooth Rounded Live Activity Pulse Graph
-    let gy = wy + 174
-    let gh = 178
-    aa_fill_rr(wx + 20, gy, ww - 40, gh, 12, rgb(10, 15, 26), 248)
-    aa_stroke_rr(wx + 20, gy, ww - 40, gh, 12, bd, 160)
-
-    let mut _tx = draw_p(wx + 36, gy + 14, 21508055453680495, 7, 1, ac)
-    _tx = draw_p(_tx, gy + 14, 30804396441433199, 7, 1, ac)
-    _tx = draw_p(_tx, gy + 14, 32123495468196712, 7, 1, ac)
-    _tx = draw_p(_tx, gy + 14, 28539428140315168, 7, 1, ac)
-    _tx = draw_p(_tx, gy + 14, 345567425381, 5, 1, ac)
+    let gy = wy + 148
+    aa_fill_rr(wx + 16, gy, ww - 32, 100, 11, rgb(10, 15, 26), 248)
+    aa_stroke_rr(wx + 16, gy, ww - 32, 100, 11, bd, 150)
     for bi in 0..48 {
-        let idx = (tick + bi) % 48
-        let val = uefi_mem_r8(61440 + idx)
-        let mut bh = 18 + (val % 102)
-        if bh > 118 { bh = 118 }
-        let bx = wx + 36 + bi * 16
-        if bx + 12 < wx + ww - 26 {
-            aa_fill_rr(bx, gy + gh - 18 - bh, 11, bh, 5, if (bi % 4) == 0 { ac } else { cok }, 235)
-        }
+        let val = uefi_mem_r8(61440 + ((tick + bi) % 48))
+        let bh = 12 + (val % 68)
+        let bx = wx + 28 + bi * 16
+        if bx + 12 < wx + ww - 22 { aa_fill_rr(bx, gy + 88 - bh, 10, bh, 4, if (bi % 4) == 0 { ac } else { cok }, 235) }
     }
 
-    // 6 Symmetric Hardware Driver Cards
-    let dy = wy + 372
-    let pw = (ww - 40 - 50) / 6
-    for i in 0..6 {
-        let px = wx + 20 + i * (pw + 10)
-        let on = (drv & (1 << i)) != 0
-        aa_fill_rr(px, dy, pw, 48, 10, card, 240)
-        aa_stroke_rr(px, dy, pw, 48, 10, if on { cok } else { bd }, if on { 160 } else { 120 })
-        aa_fill_circle(px + 18, dy + 24, 5, if on { cok } else { rgb(239, 68, 68) }, 255)
-        if i == 0 {
-
-            draw_p(px + 32, dy + 16, 4673621, 3, 1, fg)
-        } else if i == 1 {
-
-            let mut _tx = draw_p(px + 32, dy + 16, 21222195270214002, 7, 1, fg)
-            _tx = draw_p(_tx, dy + 16, 100, 1, 1, fg)
-        } else if i == 2 {
-
-            draw_p(px + 32, dy + 16, 332582450021, 5, 1, fg)
-        } else if i == 3 {
-
-            draw_p(px + 32, dy + 16, 5591874, 3, 1, fg)
-        } else if i == 4 {
-
-            draw_p(px + 32, dy + 16, 301743747890, 5, 1, fg)
-        } else {
-
-            draw_p(px + 32, dy + 16, 22066599077835371, 7, 1, fg)
+    let py = wy + 260
+    let mut _tx = draw_p(wx + 18, py, 18405225122915616, 7, 1, fg)
+    _tx = draw_p(_tx, py, 22643820871381875, 7, 1, fg)
+    _tx = draw_p(_tx, py, 28555554714572649, 7, 1, fg)
+    _tx = draw_p(_tx, py, 31072677346353192, 7, 1, fg)
+    _tx = draw_p(_tx, py, 18978023334944838, 7, 1, fg)
+    _tx = draw_p(_tx, py, 31353078508711794, 7, 1, fg)
+    _tx = draw_p(_tx, py, 9090115417418042, 7, 1, fg)
+    let mut row = 0
+    for id in 0..8 {
+        if wm_open_st(id) == 1 {
+            let ry = py + 28 + row * 34
+            if ry + 30 < wy + wh - 8 {
+                aa_fill_rr(wx + 16, ry, ww - 32, 30, 8, card, 240)
+                draw_p(wx + 28, ry + 7, 1346978848, 4, 3, mu)
+                draw_int(wx + 60, ry + 7, id + 1, 3, ac)
+                draw_app_name(wx + 86, ry + 7, id, 0, fg)
+                if wm_min_st(id) == 1 {
+                    let mut _tx = draw_p(wx + ww - 246, ry + 7, 21789496142817658, 7, 0, cwn)
+                    _tx = draw_p(_tx, ry + 7, 25956, 2, 0, cwn)
+                } else {
+                    draw_p(wx + ww - 246, ry + 7, 23210065249529447, 7, 0, cok)
+                }
+                let fx = wx + ww - 144  let kx2 = wx + ww - 76
+                aa_fill_rr(fx, ry + 4, 60, 22, 6, rgb(37, 99, 235), 220)
+                draw_p(fx + 10, ry + 7, 302516499827, 5, 0, rgb(255, 255, 255))
+                aa_fill_rr(kx2, ry + 4, 52, 22, 6, rgb(220, 38, 38), 220)
+                draw_p(kx2 + 12, ry + 7, 1265200236, 4, 0, rgb(255, 255, 255))
+                row += 1
+            }
         }
     }
+    uefi_clear_clip()
 }
 
-// ============================================================================
-// APP 5: Calculator — Modern macOS-Style Glass Calculator
-// ============================================================================
-fn draw_app_calc(wx: i64, wy: i64, ww: i64, wh: i64, theme: i64, cval: i64, cop: i64, mx: i64, my: i64) -> void {
-    draw_win_frame(wx, wy, ww, wh, theme, mx, my)
-    let fg = th_fg(theme)
-    let card = th_card_bg(theme)
-    let chov = th_card_hov(theme)
-    let bd = th_border(theme)
+fn draw_app_calc(wx: i64, wy: i64, ww: i64, wh: i64, theme: i64, focused: i64, cval: i64, cop: i64, mx: i64, my: i64) -> void {
+    draw_win_frame(wx, wy, ww, wh, theme, focused, mx, my)
+    let fg = th_fg(theme)  let card = th_card_bg(theme)  let chov = th_card_hov(theme)  let bd = th_border(theme)
+    uefi_set_clip(wx + 82, wy + 4, ww - 94, 34)
+    let mut _tx = draw_p(wx + 86, wy + 13, 18965941592616033, 7, 1, fg)
+    _tx = draw_p(_tx, wy + 13, 7630706, 3, 1, fg)
+    uefi_set_clip(wx + 2, wy + 44, ww - 4, wh - 46)
 
-    let mut _tx = draw_p(wx + 88, wy + 14, 18965941592616033, 7, 1, fg)
-    _tx = draw_p(_tx, wy + 14, 7630706, 3, 1, fg)
+    aa_fill_rr(wx + 16, wy + 54, ww - 32, 62, 12, th_glass(theme), 240)
+    aa_stroke_rr(wx + 16, wy + 54, ww - 32, 62, 12, bd, 160)
+    draw_int(wx + 30, wy + 72, cval, 2, fg)
+    if cop > 0 { draw_ch_aa(wx + ww - 42, wy + 76, cop, 1, th_accent(theme)) }
 
-    // Clean large display well
-    aa_fill_rr(wx + 20, wy + 58, ww - 40, 68, 12, th_glass(theme), 240)
-    aa_stroke_rr(wx + 20, wy + 58, ww - 40, 68, 12, bd, 160)
-    draw_int(wx + 36, wy + 78, cval, 2, fg)
-    if cop > 0 { draw_ch_aa(wx + ww - 48, wy + 80, cop, 1, th_accent(theme)) }
-
-    // 4x4 Rounded Keypad with hover highlight
-    let bw = (ww - 64) / 4
-    let bh = 56
+    let bw = (ww - 56) / 4
+    let bh = (wh - 156) / 4
     for r in 0..4 {
         for c in 0..4 {
-            let bx = wx + 20 + c * (bw + 8)
-            let by = wy + 140 + r * (bh + 8)
-            let khov = mx >= bx && mx <= bx + bw && my >= by && my <= by + bh
-            let mut ch = 48
-            let mut bg = if khov { chov } else { card }
-            let mut lcol = fg
+            let bx = wx + 16 + c * (bw + 8)
+            let by = wy + 128 + r * (bh + 8)
+            let khov = focused == 1 && mx >= bx && mx <= bx + bw && my >= by && my <= by + bh
+            let mut ch = 48  let mut bg = if khov { chov } else { card }  let mut lcol = fg
             if r == 0 && c == 0 { ch = 55 } else if r == 0 && c == 1 { ch = 56 } else if r == 0 && c == 2 { ch = 57 }
             else if r == 0 && c == 3 { ch = 47  bg = if khov { rgb(59, 130, 246) } else { rgb(37, 99, 235) }  lcol = rgb(255, 255, 255) }
             else if r == 1 && c == 0 { ch = 52 } else if r == 1 && c == 1 { ch = 53 } else if r == 1 && c == 2 { ch = 54 }
@@ -867,113 +719,170 @@ fn draw_app_calc(wx: i64, wy: i64, ww: i64, wh: i64, theme: i64, cval: i64, cop:
             else if r == 3 && c == 1 { ch = 48 }
             else if r == 3 && c == 2 { ch = 61  bg = if khov { rgb(34, 197, 94) } else { rgb(16, 185, 129) }  lcol = rgb(255, 255, 255) }
             else { ch = 43  bg = if khov { rgb(59, 130, 246) } else { rgb(37, 99, 235) }  lcol = rgb(255, 255, 255) }
-            aa_fill_rr(bx, by, bw, bh, 12, bg, 250)
-            aa_stroke_rr(bx, by, bw, bh, 12, bd, if khov { 200 } else { 110 })
-            draw_ch_aa(bx + bw / 2 - 5, by + 18, ch, 1, lcol)
+            aa_fill_rr(bx, by, bw, bh, 11, bg, 250)
+            aa_stroke_rr(bx, by, bw, bh, 11, bd, if khov { 200 } else { 100 })
+            draw_ch_aa(bx + bw / 2 - 4, by + bh / 2 - 8, ch, 1, lcol)
         }
     }
+    uefi_clear_clip()
 }
 
-// ============================================================================
-// APP 6: Settings & About — Visual Theme Picker + Hardware Power Controls
-// ============================================================================
-fn draw_app_settings(wx: i64, wy: i64, ww: i64, wh: i64, theme: i64, mx: i64, my: i64) -> void {
-    draw_win_frame(wx, wy, ww, wh, theme, mx, my)
-    let fg = th_fg(theme)
-    let mu = th_muted(theme)
-    let ac = th_accent(theme)
-    let card = th_card_bg(theme)
-    let bd = th_border(theme)
+fn draw_app_settings(wx: i64, wy: i64, ww: i64, wh: i64, theme: i64, focused: i64, mx: i64, my: i64) -> void {
+    draw_win_frame(wx, wy, ww, wh, theme, focused, mx, my)
+    let fg = th_fg(theme)  let mu = th_muted(theme)  let ac = th_accent(theme)
+    let card = th_card_bg(theme)  let bd = th_border(theme)
+    uefi_set_clip(wx + 82, wy + 4, ww - 94, 34)
+    let mut _tx = draw_p(wx + 86, wy + 13, 23473973910662759, 7, 1, fg)
+    _tx = draw_p(_tx, wy + 13, 32404970443731056, 7, 1, fg)
+    _tx = draw_p(_tx, wy + 13, 28536116536566629, 7, 1, fg)
+    uefi_set_clip(wx + 2, wy + 44, ww - 4, wh - 46)
 
-    let mut _tx = draw_p(wx + 88, wy + 14, 23473973910662759, 7, 1, fg)
-    _tx = draw_p(_tx, wy + 14, 32404970443731056, 7, 1, fg)
-    _tx = draw_p(_tx, wy + 14, 28536116536566629, 7, 1, fg)
+    aa_fill_rr(wx + 20, wy + 56, ww - 40, 86, 12, card, 245)
+    aa_stroke_rr(wx + 20, wy + 56, ww - 40, 86, 12, bd, 150)
+    aa_fill_rr(wx + 36, wy + 70, 56, 56, 14, rgb(37, 99, 235), 255)
+    draw_p(wx + 55, wy + 86, 112, 1, 2, rgb(255, 255, 255))
+    let mut _tx = draw_p(wx + 108, wy + 70, 31654314498806560, 7, 1, fg)
+    _tx = draw_p(_tx, wy + 70, 13561604589235488, 7, 1, fg)
+    _tx = draw_p(_tx, wy + 70, 9080185553235277, 7, 1, fg)
+    _tx = draw_p(_tx, wy + 70, 28556934422482293, 7, 1, fg)
+    _tx = draw_p(_tx, wy + 70, 30527292565842286, 7, 1, fg)
+    _tx = draw_p(_tx, wy + 70, 28270055105316166, 7, 1, fg)
+    _tx = draw_p(_tx, wy + 70, 1226854227, 4, 1, fg)
+    let mut _tx = draw_p(wx + 108, wy + 94, 13845257198268533, 7, 0, mu)
+    _tx = draw_p(_tx, wy + 94, 32199337345117803, 7, 0, mu)
+    _tx = draw_p(_tx, wy + 94, 9060174307143712, 7, 0, mu)
+    _tx = draw_p(_tx, wy + 94, 9143676675563596, 7, 0, mu)
+    _tx = draw_p(_tx, wy + 94, 29676323360219260, 7, 0, mu)
+    _tx = draw_p(_tx, wy + 94, 9042590326530080, 7, 0, mu)
+    _tx = draw_p(_tx, wy + 94, 34938219730594921, 7, 0, mu)
+    _tx = draw_p(_tx, wy + 94, 27693537352753184, 7, 0, mu)
+    _tx = draw_p(_tx, wy + 94, 13546281627837810, 7, 0, mu)
+    _tx = draw_p(_tx, wy + 94, 31069364464413026, 7, 0, mu)
+    _tx = draw_p(_tx, wy + 94, 115, 1, 0, mu)
+    let mut _tx = draw_p(wx + 108, wy + 114, 21802681876688215, 7, 0, ac)
+    _tx = draw_p(_tx, wy + 114, 29676250200481879, 7, 0, ac)
+    _tx = draw_p(_tx, wy + 114, 21708942804014880, 7, 0, ac)
+    _tx = draw_p(_tx, wy + 114, 18978023553395054, 7, 0, ac)
+    _tx = draw_p(_tx, wy + 114, 29027292201121134, 7, 0, ac)
+    _tx = draw_p(_tx, wy + 114, 30153322265863538, 7, 0, ac)
+    _tx = draw_p(_tx, wy + 114, 31650977461662240, 7, 0, ac)
+    _tx = draw_p(_tx, wy + 114, 12138910114394930, 7, 0, ac)
+    _tx = draw_p(_tx, wy + 114, 9054616839672623, 7, 0, ac)
+    _tx = draw_p(_tx, wy + 114, 23717909713409101, 7, 0, ac)
+    _tx = draw_p(_tx, wy + 114, 76, 1, 0, ac)
 
-    // Hero About Card
-    aa_fill_rr(wx + 24, wy + 62, ww - 48, 96, 14, card, 245)
-    aa_stroke_rr(wx + 24, wy + 62, ww - 48, 96, 14, bd, 150)
-    aa_fill_rr(wx + 42, wy + 80, 60, 60, 16, rgb(37, 99, 235), 255)
-    aa_fill_rr(wx + 42, wy + 108, 60, 32, 14, rgb(14, 165, 233), 185)
-
-    draw_p(wx + 63, wy + 97, 112, 1, 2, rgb(255, 255, 255))
-    let mut _tx = draw_p(wx + 120, wy + 78, 31654314498806560, 7, 1, fg)
-    _tx = draw_p(_tx, wy + 78, 13561600294266957, 7, 1, fg)
-    _tx = draw_p(_tx, wy + 78, 31354109289177154, 7, 1, fg)
-    _tx = draw_p(_tx, wy + 78, 27428851618243956, 7, 1, fg)
-    _tx = draw_p(_tx, wy + 78, 27421958866290249, 7, 1, fg)
-    _tx = draw_p(_tx, wy + 78, 542069545, 4, 1, fg)
-    let mut _tx = draw_p(wx + 120, wy + 104, 13845257198265199, 7, 0, mu)
-    _tx = draw_p(_tx, wy + 104, 30804370553922592, 7, 0, mu)
-    _tx = draw_p(_tx, wy + 104, 27717727950302827, 7, 0, mu)
-    _tx = draw_p(_tx, wy + 104, 9060174307143712, 7, 0, mu)
-    _tx = draw_p(_tx, wy + 104, 9056815259739506, 7, 0, mu)
-    _tx = draw_p(_tx, wy + 104, 31279195290098277, 7, 0, mu)
-    _tx = draw_p(_tx, wy + 104, 32210331856629365, 7, 0, mu)
-    _tx = draw_p(_tx, wy + 104, 33825514672452207, 7, 0, mu)
-    _tx = draw_p(_tx, wy + 104, 9126399132773408, 7, 0, mu)
-    _tx = draw_p(_tx, wy + 104, 25444290069022531, 7, 0, mu)
-    let mut _tx = draw_p(wx + 120, wy + 126, 18417319746027884, 7, 0, ac)
-    _tx = draw_p(_tx, wy + 126, 29662020804812878, 7, 0, ac)
-    _tx = draw_p(_tx, wy + 126, 31371743047410030, 7, 0, ac)
-    _tx = draw_p(_tx, wy + 126, 32404991918959713, 7, 0, ac)
-    _tx = draw_p(_tx, wy + 126, 32496204729249136, 7, 0, ac)
-    _tx = draw_p(_tx, wy + 126, 31370619177103904, 7, 0, ac)
-    _tx = draw_p(_tx, wy + 126, 12138979034754933, 7, 0, ac)
-    _tx = draw_p(_tx, wy + 126, 32480876290197065, 7, 0, ac)
-    _tx = draw_p(_tx, wy + 126, 13317642158877472, 7, 0, ac)
-    _tx = draw_p(_tx, wy + 126, 19775078261727275, 7, 0, ac)
-    _tx = draw_p(_tx, wy + 126, 9099847339559248, 7, 0, ac)
-
-    // Appearance Theme Grid (4 curated themes, y = wy + 206 .. wy + 314)
-
-    let mut _tx = draw_p(wx + 24, wy + 178, 19251844814761840, 7, 1, fg)
-    _tx = draw_p(_tx, wy + 178, 9100006609741088, 7, 1, fg)
-    _tx = draw_p(_tx, wy + 178, 11333131972078368, 7, 1, fg)
-    _tx = draw_p(_tx, wy + 178, 32773282162831468, 7, 1, fg)
-    _tx = draw_p(_tx, wy + 178, 34094109378704481, 7, 1, fg)
-    _tx = draw_p(_tx, wy + 178, 121446315141434, 6, 1, fg)
-    let sw = (ww - 84) / 4
+    let mut _tx = draw_p(wx + 20, wy + 162, 19251844814761840, 7, 1, fg)
+    _tx = draw_p(_tx, wy + 162, 9100006609741114, 7, 1, fg)
+    let sw = (ww - 76) / 4
     for i in 0..4 {
-        let sx = wx + 24 + i * (sw + 12)
-        let sy = wy + 208
-        let shov = mx >= sx && mx <= sx + sw && my >= sy && my <= sy + 108
-        aa_fill_rr(sx, sy, sw, 108, 12, if shov { th_card_hov(theme) } else { card }, 245)
-        aa_stroke_rr(sx, sy, sw, 108, 12, if theme == i { ac } else { bd }, if theme == i { 255 } else { 150 })
-        // Mini desktop preview swatch
-        aa_fill_rr(sx + 12, sy + 12, sw - 24, 56, 8, th_glass(i), 255)
-        aa_fill_circle(sx + 28, sy + 32, 8, th_accent(i), 255)
-        aa_fill_circle(sx + 50, sy + 32, 8, th_accent2(i), 255)
-        aa_fill_rr(sx + 20, sy + 52, sw - 40, 8, 4, th_win_bg(i), 220)
-        if i == 0 {
-
-            let mut _tx = draw_p(sx + 14, sy + 78, 21789453276768104, 7, 1, fg)
-            _tx = draw_p(_tx, sy + 78, 32686562813833074, 7, 1, fg)
-            _tx = draw_p(_tx, sy + 78, 97, 1, 1, fg)
-        } else if i == 1 {
-
-            let mut _tx = draw_p(sx + 14, sy + 78, 22077585280223084, 7, 1, fg)
-            _tx = draw_p(_tx, sy + 78, 418279679346, 5, 1, fg)
-        } else if i == 2 {
-
-            let mut _tx = draw_p(sx + 14, sy + 78, 23203489498812258, 7, 1, fg)
-            _tx = draw_p(_tx, sy + 78, 126896493388142, 6, 1, fg)
-        } else {
-
-            let mut _tx = draw_p(sx + 14, sy + 78, 23473961042930017, 7, 1, fg)
-            _tx = draw_p(_tx, sy + 78, 35512557987956, 6, 1, fg)
-        }
+        let sx = wx + 20 + i * (sw + 12)
+        let sy = wy + 190
+        let shov = focused == 1 && mx >= sx && mx <= sx + sw && my >= sy && my <= sy + 102
+        aa_fill_rr(sx, sy, sw, 102, 11, if shov { th_card_hov(theme) } else { card }, 245)
+        aa_stroke_rr(sx, sy, sw, 102, 11, if theme == i { ac } else { bd }, if theme == i { 255 } else { 140 })
+        aa_fill_rr(sx + 10, sy + 10, sw - 20, 52, 8, th_glass(i), 255)
+        aa_fill_circle(sx + 26, sy + 30, 7, th_accent(i), 255)
+        aa_fill_circle(sx + 46, sy + 30, 7, th_accent2(i), 255)
+        if i == 0 { let mut _tx = draw_p(sx + 12, sy + 72, 21789453276768104, 7, 1, fg)
+_tx = draw_p(_tx, sy + 72, 116, 1, 1, fg) }
+        else if i == 1 { draw_p(sx + 12, sy + 72, 1315926628, 4, 1, fg) }
+        else if i == 2 { draw_p(sx + 12, sy + 72, 1383035749, 4, 1, fg) }
+        else { draw_p(sx + 12, sy + 72, 23473961042930017, 7, 1, fg) }
     }
 
-    // Power Controls (y = wy + 344 .. wy + 384)
-    let py = wy + 344
-    let h_reb = mx >= wx + 24 && mx <= wx + 184 && my >= py && my <= py + 40
-    let h_off = mx >= wx + 200 && mx <= wx + 360 && my >= py && my <= py + 40
-    aa_fill_rr(wx + 24, py, 160, 40, 10, if h_reb { rgb(59, 130, 246) } else { rgb(37, 99, 235) }, 255)
+    let py = wy + 314
+    aa_fill_rr(wx + 20, py, 148, 38, 10, rgb(37, 99, 235), 255)
+    let mut _tx = draw_p(wx + 56, py + 10, 23192421541049376, 7, 1, rgb(255, 255, 255))
+    _tx = draw_p(_tx, py + 10, 20547, 2, 1, rgb(255, 255, 255))
+    aa_fill_rr(wx + 180, py, 148, 38, 10, rgb(220, 38, 38), 255)
+    let mut _tx = draw_p(wx + 216, py + 10, 22640556730622031, 7, 1, rgb(255, 255, 255))
+    _tx = draw_p(_tx, py + 10, 26214, 2, 1, rgb(255, 255, 255))
+    uefi_clear_clip()
+}
 
-    let mut _tx = draw_p(wx + 66, py + 12, 23192421541049376, 7, 1, rgb(255, 255, 255))
-    _tx = draw_p(_tx, py + 12, 20547, 2, 1, rgb(255, 255, 255))
-    aa_fill_rr(wx + 200, py, 160, 40, 10, if h_off { rgb(239, 68, 68) } else { rgb(220, 38, 38) }, 255)
+fn r3d_cos(ang: i64) -> i64 {
+    let a = ((ang % 360) + 360) % 360
+    let mut x = a  let mut sgn = 1
+    if x > 180 { x = 360 - x }
+    if x > 90 { x = 180 - x  sgn = -1 }
+    let x2 = x * x
+    return (sgn * 256 * (8100 - x2)) / (8100 + x2 / 4)
+}
+fn r3d_sin(ang: i64) -> i64 { return r3d_cos(ang - 90) }
 
-    let mut _tx = draw_p(wx + 242, py + 12, 22640556730622031, 7, 1, rgb(255, 255, 255))
-    _tx = draw_p(_tx, py + 12, 26214, 2, 1, rgb(255, 255, 255))
+fn r3d_map(gx: i64, gy: i64) -> i64 {
+    if gx <= 0 || gy <= 0 || gx >= 7 || gy >= 7 { return 1 }
+    if gx == 3 && gy == 2 { return 2 }
+    if gx == 5 && gy == 2 { return 3 }
+    if gx == 2 && gy == 5 { return 3 }
+    if gx == 5 && gy == 5 { return 2 }
+    if gx == 4 && gy == 4 { return 4 }
+    return 0
+}
+
+fn draw_app_3d(wx: i64, wy: i64, ww: i64, wh: i64, theme: i64, focused: i64, px: i64, py: i64, pang: i64, mx: i64, my: i64) -> void {
+    draw_win_frame(wx, wy, ww, wh, theme, focused, mx, my)
+    uefi_set_clip(wx + 82, wy + 4, ww - 94, 34)
+    let mut _tx = draw_p(wx + 86, wy + 13, 31654314496967712, 7, 1, th_fg(theme))
+    _tx = draw_p(_tx, wy + 13, 18421653455314976, 7, 1, th_fg(theme))
+    _tx = draw_p(_tx, wy + 13, 11354859537126191, 7, 1, th_fg(theme))
+    _tx = draw_p(_tx, wy + 13, 19175961444499826, 7, 1, th_fg(theme))
+    _tx = draw_p(_tx, wy + 13, 32210706168312943, 7, 1, th_fg(theme))
+    _tx = draw_p(_tx, wy + 13, 9083582839287666, 7, 1, th_fg(theme))
+    _tx = draw_p(_tx, wy + 13, 25897, 2, 1, th_fg(theme))
+    uefi_set_clip(wx + 2, wy + 44, ww - 4, wh - 46)
+
+    let vx = wx + 12  let vy = wy + 50  let vw = ww - 24  let vh = wh - 62
+    let half = vh / 2
+    // Subtle multi-band ceiling & floor depth gradient
+    for bi in 0..8 {
+        let sh_y = (half * bi) / 8
+        let sh_h = (half * (bi + 1)) / 8 - sh_y + 1
+        uefi_blend_rect(vx, vy + sh_y, vw, sh_h, rgb(10 + bi * 2, 16 + bi * 3, 32 + bi * 4), 255)
+        uefi_blend_rect(vx, vy + half + sh_y, vw, sh_h, rgb(18 + bi * 3, 24 + bi * 3, 36 + bi * 4), 255)
+    }
+
+    let cols = vw / 4
+    for ci in 0..cols {
+        let ray_ang = pang - 30 + (ci * 60) / cols
+        let rdx = r3d_cos(ray_ang)  let rdy = r3d_sin(ray_ang)
+        let mut rx = px  let mut ry = py
+        let mut dist = 1  let mut hit = 0  let mut prev_gx = px / 256
+        while dist < 96 && hit == 0 {
+            prev_gx = rx / 256
+            rx += rdx / 12  ry += rdy / 12
+            hit = r3d_map(rx / 256, ry / 256)
+            dist += 1
+        }
+        let side = if (rx / 256) != prev_gx { 1 } else { 0 }
+        let mut wh3 = (vh * 14) / (dist + 3)
+        if wh3 > vh { wh3 = vh }
+        let mut shade = 250 - dist * 2
+        if shade < 55 { shade = 55 }
+        if side == 1 { shade = (shade * 3) / 4 }
+        let mut r = 56  let mut g = 148  let mut b = 248
+        if hit == 2 { r = 16  g = 215  b = 158 }
+        else if hit == 3 { r = 249  g = 115  b = 45 }
+        else if hit == 4 { r = 175  g = 95  b = 245 }
+        let col = rgb((r * shade) / 255, (g * shade) / 255, (b * shade) / 255)
+        uefi_blend_rect(vx + ci * 4, vy + half - wh3 / 2, 4, wh3, col, 255)
+    }
+
+    // Center crosshair
+    uefi_blend_rect(vx + vw / 2 - 7, vy + half - 1, 15, 2, rgb(255, 255, 255), 160)
+    uefi_blend_rect(vx + vw / 2 - 1, vy + half - 7, 2, 15, rgb(255, 255, 255), 160)
+
+    aa_fill_rr(vx + 10, vy + 10, 74, 74, 8, rgb(8, 12, 22), 215)
+    aa_stroke_rr(vx + 10, vy + 10, 74, 74, 8, th_border(theme), 160)
+    for my2 in 0..8 {
+        for mx2 in 0..8 {
+            let cell = r3d_map(mx2, my2)
+            if cell > 0 {
+                let mc = if cell == 1 { rgb(71, 85, 105) } else if cell == 2 { rgb(16, 215, 158) } else if cell == 3 { rgb(249, 115, 45) } else { rgb(175, 95, 245) }
+                uefi_blend_rect(vx + 15 + mx2 * 8, vy + 15 + my2 * 8, 7, 7, mc, 230)
+            }
+        }
+    }
+    aa_fill_circle(vx + 15 + (px * 8) / 256, vy + 15 + (py * 8) / 256, 3, rgb(251, 191, 36), 255)
+    uefi_clear_clip()
 }

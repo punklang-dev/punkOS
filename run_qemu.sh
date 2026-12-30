@@ -1,5 +1,5 @@
 #!/bin/sh
-# run_qemu.sh — Compile (if punk is installed) and boot punkOS 0.3 in QEMU + OVMF
+# run_qemu.sh — Compile (if punk is installed) and boot punkOS 0.5 in QEMU + OVMF
 set -e
 DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$DIR"
@@ -31,9 +31,9 @@ else
     DRIVE_ARG="format=raw,file=fat:rw:$DIR"
 fi
 
-echo "Booting punkOS 0.4 in QEMU + OVMF ($DRIVE_ARG)..."
+echo "Booting punkOS 0.5 in QEMU + OVMF ($DRIVE_ARG)..."
 echo "Mouse: Seamless 1:1 VMMouse active (zero cursor grab!)"
-echo "Shortcuts: F1-F7 switch apps | t switch theme | Green button maximize | ESC power off"
+echo "Shortcuts: F1-F8 open apps | Drag titlebar/bottom-right grip | t theme | ESC power off"
 exec qemu-system-x86_64 \
     -bios "$OVMF" \
     -drive "$DRIVE_ARG" \

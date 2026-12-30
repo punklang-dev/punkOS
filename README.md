@@ -1,104 +1,48 @@
-# punkOS 0.4 — Bare-Metal UEFI Graphical Operating System
+# punkOS 0.5 — True Bare-Metal Multi-Window UEFI Operating System
 
-**100% written in [`punk 0.7.0`](https://github.com/punklang-dev/punk)** — **0 C, 0 Linux kernel, 0 `libc`, 0 GRUB, 0 external runtime.**  
-Compiles directly from 5 `.pnk` modules into a single **~119 KB static x86-64 PE32+ UEFI binary** (`BOOTX64.EFI`) that boots in QEMU+OVMF or from a real USB stick on x86-64 UEFI PCs.
+**100% written in [`punk 0.7.0`](https://github.com/punklang-dev/punk) — ZERO Linux kernel, ZERO C, ZERO `libc`, ZERO GRUB, ZERO external libraries.**
 
-<p align="center">
-  <img src="assets/punkos03_desktop.png" alt="punkOS 0.4 Desktop — Obsidian Midnight" width="760">
-</p>
+A single **156 KB static x86-64 PE32+ UEFI executable** (`EFI/BOOT/BOOTX64.EFI`) that boots directly on real UEFI x86-64 hardware or QEMU + OVMF into a modern anti-aliased glassmorphic multi-window desktop environment.
 
-<details>
-<summary>More Live QEMU + OVMF Screenshots (Terminal TCP/IP + HTTP, Hardware Monitor, Daylight Theme)</summary>
-<p align="center">
-  <img src="assets/punkos03_terminal.png" alt="punkTerm Shell executing real ICMP ping and HTTP/1.0 fetch" width="760"><br>
-  <em>punkTerm executing real bare-metal Ethernet + ARP + IPv4 + ICMP Ping + TCP + HTTP/1.0 fetch over EFI_SNP.</em>
-</p>
-<p align="center">
-  <img src="assets/punkos03_monitor.png" alt="System Monitor Hardware Telemetry" width="760"><br>
-  <em>Real-time Hardware Telemetry: GOP resolution, 128 KB kernel RAM + backbuffer, live NIC MAC/TX/RX counters, and active UEFI driver pills.</em>
-</p>
-<p align="center">
-  <img src="assets/punkos03_daylight.png" alt="punkOS 0.4 Daylight Theme" width="760"><br>
-  <em>Daylight theme (4 built-in themes: Obsidian Midnight, Nord Frost, Cyberpunk, Daylight).</em>
-</p>
-</details>
+![punkOS 0.5 Multi-Window Desktop](assets/punkos05_desktop.png)
 
----
+## What's New in punkOS 0.5
 
-## What's Real in punkOS 0.4
+- **Real Multi-Window Compositing Window Manager (`os_wm.pnk`)**: Up to 8 simultaneous overlapping, focusable (`z-order`), draggable, **resizable** (bottom-right grip) windows with Close, Minimize-to-Dock, and Maximize/Restore traffic lights.
+- **Hardware-Enforced Clipping & Cached Aurora Wallpaper (`uefi_rt.pnk`)**: Every window body and card is clipped in x86-64 assembly (`uefi_set_clip` / `uefi_clear_clip`), and dragging/resizing restores the cached wallpaper in ~0.4 ms via `rep movsq`.
+- **2026 Anti-Aliased Glassmorphic Desktop (`os_gfx.pnk`, `os_font.pnk`)**: 4 embedded anti-aliased Noto Sans + DejaVu Sans Mono fonts (`PUNKFONT.DAT`, 24 KB), floating Glass App Launcher (top-left), Control Center (top-right), 8-app dock with running/minimized dots, 4 themes, and 0.02 ms direct-VRAM cursor with **1:1 zero-grab QEMU VMMouse** (+ UEFI Pointer + PS/2 8042 fallbacks for real hardware).
+- **Embedded Bare-Metal `punk` Script Interpreter (`os_interp.pnk`)**: Edit `.pnk` files on FAT32 in `punkIDE` and click **`Run >`** (or run `run DEMO.PNK` in `punkTerm`) to execute `punk` code directly inside the OS with live console output.
+- **Interactive Browser + Real TCP/IP + HTML Renderer (`os_net.pnk`, `os_apps.pnk`)**: Editable URL bar + real `EFI_SNP` Ethernet II, ARP, IPv4, ICMP Ping, UDP/DNS, TCP, HTTP/1.0, and word-wrapped HTML rendering (`<h1>`, `<h2>`, `<p>`, `<a>`, `<head>`/`<script>`/`<style>` stripping).
+- **Full FAT32 CRUD + Unix-Style Shell (`punkTerm`)**: `ls`, `cat <file>`, `touch <file>`, `rm <file>`, `edit <file>`, `run <file>`, `ps`, `kill <pid>`, `ifconfig`, `ping`, `http`/`fetch`, `uname`, `theme`, `clear`, `reboot`, `off`.
+- **8 Native Resizable Apps**: `punkWeb OS Browser`, `punkTerm Shell`, `Files (FAT32)` (`+ New .pnk` & `Del`), `punkIDE` + Live Runner, `System Monitor & Task Manager` (live `Focus` / `Kill`), `Calculator`, `Settings`, and playable **`punk3D Arena`** raycaster with shaded pillars and minimap.
 
-| Subsystem | Implementation | Details |
-|---|---|---|
-| **Boot & Kernel** | Static x86-64 PE32+ (`BOOTX64.EFI`, ~119 KB) | Native `punk --target=uefi` codegen, zero bootloader/GRUB |
-| **Display Compositor** | UEFI GOP 32-bit TrueColor + RAM backbuffer | Auto native resolution (`1280×800`, `1920×1080`, …), zero-flicker blit, rounded windows + drop shadows, draggable titlebars |
-| **Typography** | `os_font.pnk` (Anti-Aliased Noto Sans + DejaVu Sans Mono (PUNKFONT.DAT, 24 KB)) | 100% native bitmap font, crisp scaling (`1×`, `2×`, `3×`), zero FreeType |
-| **Storage (FAT32)** | Real `EFI_SIMPLE_FILE_SYSTEM` | Directory listing (`ls` / Files Explorer), file read (`cat` / `punkEdit`), and **real persistent write to FAT32** (`Save to Disk`) |
-| **Networking (TCP/IP)** | Real `EFI_SIMPLE_NETWORK` (`os_net.pnk`) | Raw Ethernet II frames, ARP resolution, IPv4 checksums, ICMP Echo (`ping`), UDP + DNS A-record resolver, TCP 3-way handshake, and live `HTTP/1.0 GET` (`fetch`) |
-| **Hardware Clock** | Real `EFI_RUNTIME_SERVICES->GetTime` | Live `HH:MM:SS` hardware RTC clock in the top bar |
-| **Input & Power** | UEFI Keyboard + Absolute/Simple Pointer + ACPI | Mouse drag & click, F1–F7 app switcher, `t` theme cycler, real UEFI `Reboot` & `Shutdown` |
-
-### 7 Built-in Native Desktop Apps
-1. **punkWeb OS Browser** (`F1`) — Start Portal, Live Network tab with one-click HTTP/1.0 `Fetch!`, `punk 0.7` syntax guide, real benchmark chart, and hardware driver diagnostics.
-2. **punkTerm Shell** (`F2`) — Interactive root shell with `help`, `ls`, `cat`, `ifconfig`, `ping`, `fetch` / `http`, `uname` / `sysinfo`, `theme`, `clear`, `reboot`, `off`.
-3. **Files Explorer** (`F3`) — Live UEFI FAT32 volume viewer (`/`); click any file to open it directly in `punkEdit`.
-4. **punkEdit Studio** (`F4`) — Line-numbered text & code editor with keyboard typing, Enter/Backspace, Load Welcome, and persistent **Save to Disk** (writes directly to FAT32).
-5. **System Monitor** (`F5`) — Live GOP resolution, kernel RAM, real Ethernet MAC + TX/RX frame counters, live activity waveform, and hardware driver status pills.
-6. **Calculator** (`F6`) — 64-bit desktop calculator with full mouse keypad.
-7. **Settings & About** (`F7`) — Live 4-theme switcher (**Obsidian Midnight**, **Nord Frost**, **Cyberpunk**, **Daylight**) + hardware Reboot / Power Off.
-
----
-
-## Architecture (5 Modular `.pnk` Files)
-
-| File | Responsibility |
+| `punkIDE` + Live Interpreter | `punk3D Arena` + Multi-Window Overlap |
 |---|---|
-| [`punkos.pnk`](punkos.pnk) | Main kernel entry, 128 KB flat kernel memory map, event loop, window drag/focus, `punkTerm` command dispatcher |
-| [`os_font.pnk`](os_font.pnk) | 5×7 full ASCII mixed-case bitmap font renderer + packed string/integer/MAC helpers |
-| [`os_net.pnk`](os_net.pnk) | Bare-metal Ethernet II + ARP + IPv4 + ICMP Ping + UDP/DNS + TCP + HTTP/1.0 stack over `EFI_SNP` |
-| [`os_gfx.pnk`](os_gfx.pnk) | 4-theme palette engine, rounded-rect & shadow compositor, top bar (RTC clock + driver pills), floating dock, Mohawk logo |
-| [`os_apps.pnk`](os_apps.pnk) | All 7 native graphical desktop applications |
-| [`build_img.py`](build_img.py) | Zero-dependency pure-Python builder for a spec-compliant bootable MBR + FAT32 EFI System Partition `.img` |
-| [`flash_usb.sh`](flash_usb.sh) | Safe interactive USB flasher for real x86-64 UEFI PCs |
+| ![punkIDE Live Run](assets/punkos05_ide_run.png) | ![punk3D + Calc](assets/punkos05_3d_calc.png) |
 
----
+## Quick Start (QEMU + OVMF)
 
-## Quick Start
-
-### 1. Run in QEMU + OVMF (Recommended)
 ```bash
-sudo apt install qemu-system-x86 ovmf
-git clone https://github.com/punklang-dev/punkOS.git
-cd punkOS
 ./run_qemu.sh
 ```
-To test building and booting the standalone FAT32 disk image:
-```bash
-./run_qemu.sh --img
-```
 
-### 2. Compile from Source with `punk 0.7.0`
+Or build a bootable 34 MiB FAT32 USB image (zero root, zero `mtools` required):
+
 ```bash
-mkdir -p EFI/BOOT
-punk --target=uefi punkos.pnk EFI/BOOT/BOOTX64.EFI
 python3 build_img.py punkOS.img EFI/BOOT/BOOTX64.EFI
 ```
 
-### 3. Boot on Real Hardware (USB Drive)
+Flash to a USB stick (UEFI x86-64 PC):
+
 ```bash
 sudo ./flash_usb.sh /dev/sdX
 ```
-Reboot your PC, enter the UEFI Boot Menu (`F12`/`F11`/`F8`/`ESC`), disable Secure Boot if enabled, and select your USB drive in UEFI mode.
 
----
+## Architecture & Honest Roadmap
 
-## Honest Scope & Roadmap
+`punkOS 0.5` boots via UEFI Boot Services (`GOP` framebuffer, `EFI_SNP` Ethernet, `SimpleFileSystem` FAT32, `SimpleTextInputEx`, `VMMouse` / `AbsolutePointer` / `PS/2 8042`) with all graphics, window management, networking, HTML rendering, and script execution compiled 100% natively from `punk` source.
 
-`punkOS 0.4` is an **ultra-minimal, single-address-space bare-metal UEFI operating system** (~119 KB) with real graphics, FAT32 storage, and raw TCP/IP networking — it is **not** a POSIX/Debian drop-in replacement (it does not yet implement preemptive multi-process virtual memory, ELF userland loading, TLS/HTTPS, or PCIe Wi-Fi/NVMe drivers outside UEFI protocols).
-
-**Next milestones (`0.4+`):**
-- Native xHCI / NVMe / VirtIO-net drivers beyond UEFI Boot Services
-- TLS 1.3 handshake (`X25519` + `ChaCha20-Poly1305`) inside `os_net.pnk` for bare-metal HTTPS
-- Preemptive Ring-3 multitasking & ELF64 `.pnk` app loader from FAT32
-
-## License
-Dual-licensed under **MIT** or **Apache-2.0** (same as `punk`).
+**Next Bare-Metal Kernel Milestones (v0.6 -> v1.0)**:
+- `ExitBootServices()` + native x86-64 PML4 virtual memory & 4-level paging
+- APIC/PIT timer interrupts & preemptive Ring-3 user-space ELF64 process loader
+- Native PCIe drivers (AHCI/NVMe, xHCI USB, Intel/Realtek NICs) & bare-metal TLS 1.3
